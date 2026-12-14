@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The backend tests/test_shim_contract.py runs under Decky Loader itself: one of each thing the shim must carry.
+//! Every step leaves a line in `steps.txt` in the plugin's runtime folder, so the test sees what ran and in what
+//! environment.
+
+use std::io::Write as _;
+
+use dk_plugin::{Plugin, emit, json, restart, runtime_dir};
+
+fn note(line: &str) {
+    let Some(dir) = runtime_dir() else { return };
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("steps.txt"))
+        .expect("the runtime folder");
+    writeln!(file, "{line}").expect("a step");
+}
+
+fn main() {
+    note(&format!(
+        "start home={} version={}",
+        std::env::var("DECKY_USER_HOME").unwrap_or_default(),
+        std::env::var("DECKY_PLUGIN_VERSION").unwrap_or_default()
+    ));
+    Plugin::new()
+        .method("echo", |args| async move { Ok(json!(args)) })
+        .method("fail", |_| async move { Err("it failed".to_owned()) })
+        .method("emit", |args| async move {
+            emit("contract_event", args);
+            Ok(json!(null))
+        })
+        .method("restart", |_| async move {
+            note("restart");
+            restart()
+        })
+        .on_main(|| async { note("main") })
+        .on_unload(|| async { note("unload") })
+        .on_uninstall(|| async { note("uninstall") })
+        .run()
+}

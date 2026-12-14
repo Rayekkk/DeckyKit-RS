@@ -1,0 +1,138 @@
+# The shim's contract with Decky Loader itself: shim/main.py and dk-plugin's example backend run under Decky's own
+# PluginWrapper, as on SteamOS, from Decky's source at the version the plugins support (3.3.1).
+#
+#   DECKY_LOADER_SRC=<decky-loader checkout>/backend python3.14 -W error -m unittest tests.test_shim_contract
+#
+# DK_CONTRACT_BACKEND names a backend built elsewhere (`cargo build -p dk-plugin --example contract`), for WSL.
+# Linux only; skipped without DECKY_LOADER_SRC. CI checks out the tag and installs Decky's locked dependencies.
+import asyncio
+import getpass
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parents[1]
+SRC = os.environ.get("DECKY_LOADER_SRC")
+NAME = "DkContract"
+CALL = 15  # seconds a call may take before the test fails
+
+
+def build_backend():
+    if os.environ.get("DK_CONTRACT_BACKEND"):  # built elsewhere (Windows for WSL)
+        return Path(os.environ["DK_CONTRACT_BACKEND"])
+    subprocess.run(
+        ["cargo", "build", "--locked", "-q", "-p", "dk-plugin", "--example", "contract"], cwd=KIT, check=True
+    )
+    target = os.environ.get("CARGO_TARGET_DIR", KIT / "target")
+    return Path(target) / "debug" / "examples" / "contract"
+
+
+@unittest.skipUnless(SRC and sys.platform == "linux", "needs Linux and DECKY_LOADER_SRC (Decky Loader's backend)")
+class ShimContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.backend = build_backend()
+        cls.root = Path(tempfile.mkdtemp(prefix="dk-shim-"))
+        cls.addClassCleanup(shutil.rmtree, cls.root, True)
+        os.environ.update(
+            UNPRIVILEGED_PATH=str(cls.root / "homebrew"),
+            PLUGIN_PATH=str(cls.root / "homebrew" / "plugins"),
+            UNPRIVILEGED_USER=getpass.getuser(),
+            CHOWN_PLUGIN_PATH="0",
+        )
+        sys.path.insert(0, SRC)
+        from decky_loader.plugin.plugin import PluginWrapper
+
+        cls.Wrapper = PluginWrapper
+
+    def plugin(self, backends=None):
+        folder = self.root / "homebrew" / "plugins" / NAME
+        shutil.rmtree(folder, True)
+        shutil.rmtree(self.root / "homebrew" / "data" / NAME, True)
+        (folder / "bin").mkdir(parents=True)
+        if backends is None:
+            backends = {platform.machine(): "bin/backend"}
+        manifest = {"name": NAME, "author": "DeckyKit", "flags": [], "api_version": 1,
+                    "decky_reloaded": {"backend": backends}}
+        (folder / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (folder / "package.json").write_text('{"version": "1.2.3"}', encoding="utf-8")
+        shutil.copy(KIT / "shim" / "main.py", folder / "main.py")
+        shutil.copyfile(self.backend, folder / "bin" / "backend")  # no exec bit: a loader that kept no modes
+        self.events = []
+
+        async def emitted(event, args):
+            self.events.append((event, args))
+
+        return self.Wrapper(str(folder / "main.py"), NAME, str(folder.parent), emitted)
+
+    def steps(self):
+        path = self.root / "homebrew" / "data" / NAME / "steps.txt"
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    async def until(self, check, timeout=CALL):
+        end = time.monotonic() + timeout
+        while not check():
+            self.assertLess(time.monotonic(), end, f"timed out; steps: {self.steps()}")
+            await asyncio.sleep(0.05)
+
+    def test_calls_events_restart_and_uninstall(self):
+        async def run():
+            wrapper = self.plugin().start()
+            call = lambda method, *args: asyncio.wait_for(wrapper.execute_method(method, *args), CALL)
+            self.assertEqual(await call("echo", 1, "zażółć", {"a": [None]}), [1, "zażółć", {"a": [None]}])
+            with self.assertRaisesRegex(Exception, "it failed"):
+                await call("fail")
+            with self.assertRaisesRegex(Exception, "has no attribute 'missing'"):
+                await call("missing")
+            await call("emit", "x", 2)
+            await self.until(lambda: self.events)
+            self.assertEqual(self.events, [("contract_event", ["x", 2])])
+            import pwd  # Linux only
+
+            home, version = pwd.getpwnam(getpass.getuser()).pw_dir, "1.2.3"
+            self.assertEqual(self.steps()[0], f"start home={home} version={version}")
+
+            with self.assertRaisesRegex(Exception, "backend stopped"):
+                await call("restart")  # exit code 75: the shim starts the backend again
+            self.assertEqual(await call("echo", "again"), ["again"])
+            self.assertEqual([s.split()[0] for s in self.steps()], ["start", "main", "restart", "start", "main"])
+
+            started = time.monotonic()
+            await wrapper.stop(uninstall=True)
+            self.assertLess(time.monotonic() - started, 5, "Decky had to kill the plugin")
+            await self.until(lambda: "uninstall" in self.steps())
+            self.assertEqual(self.steps()[-2:], ["unload", "uninstall"])
+
+        asyncio.run(run())
+
+    def test_a_stop_runs_the_unload_step_only(self):
+        async def run():
+            wrapper = self.plugin().start()
+            await asyncio.wait_for(wrapper.execute_method("echo"), CALL)
+            await wrapper.stop()
+            await self.until(lambda: "unload" in self.steps())
+            await asyncio.sleep(0.5)
+            self.assertNotIn("uninstall", self.steps())
+
+        asyncio.run(run())
+
+    def test_no_backend_for_this_processor_fails_the_calls(self):
+        async def run():
+            wrapper = self.plugin({"no-such-cpu": "bin/backend"}).start()
+            with self.assertRaises(Exception):
+                await asyncio.wait_for(wrapper.execute_method("echo"), CALL)
+            self.assertEqual(self.steps(), [])
+            await wrapper.stop()
+
+        asyncio.run(run())
+
+
+if __name__ == "__main__":
+    unittest.main()
