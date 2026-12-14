@@ -70,5 +70,7 @@ jobs:
         run: node --test "tests/*.test.mjs"
       - name: Build script and panel tests
         run: python -W error -m unittest discover -s tests -p "test_*.py"
+      - name: Test harness self-checks (the RPC contract parsers)
+        run: python -W error -m unittest discover -s testing -p "*rpc_contract*.py"
       - name: Comparison tool tests (Linux only)
         run: python -W error -m unittest discover -s tools/compare -p "test_*.py"

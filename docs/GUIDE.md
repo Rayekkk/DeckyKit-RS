@@ -171,6 +171,7 @@ npm ci --ignore-scripts
 npm run check                      # frontend/dist equals a fresh build
 node --test "tests/*.test.mjs"
 python -W error -m unittest discover -s tests -p "test_*.py"
+python -W error -m unittest discover -s testing -p "*rpc_contract*.py"
 bash build/check-rust.sh .         # Rust: fmt, clippy, tests, aarch64, cargo deny
 ```
 

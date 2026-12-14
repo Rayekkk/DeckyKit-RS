@@ -1,4 +1,4 @@
-# cargo deny rules for DeckyKit-RS and for every plugin (checked copy: plugin-files/backend/deny.toml).
+# cargo deny rules for DeckyKit-RS and, as a checked copy in backend/deny.toml, for every plugin.
 # Licences a plugin may ship, plus the crates a backend without a C compiler never takes.
 [graph]
 all-features = true
