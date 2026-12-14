@@ -170,7 +170,7 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
   errors, events, restart, stop, uninstall), in WSL and in CI.
 - Failure tests of `dk::fs` and `Record` at every step of a write (full disk, error, kill) and property tests of the
   Steam parsers and dates.
-- `tools/compare` unit tests in WSL; its full run is skipped until its Rust fixture backend is rebuilt here.
+- `tools/compare` tests in WSL and CI, with a whole run of its Python fixture against its Rust port.
 - The crates are the code my six Rust plugin ports use today as copies; DeckyLS ran on a Legion Go 2 with Decky
   Loader 3.3.1. DeckyLS builds from tag v0.1.0 and its `plugin-checks.yml` run passed on GitHub;
   `plugin-release.yml` has not made a release yet.

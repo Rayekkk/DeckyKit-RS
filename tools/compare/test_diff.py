@@ -1,8 +1,8 @@
 """diff.py: its comparison, and a whole run on its fixture (a backend in Python and its port to Rust).
 
-The run needs the fixture's Rust backend at BINARY and user namespaces; without them it is skipped, unless
-DRL_REQUIRE_RUST_BACKEND is set. shortcut: the fixture's Rust backend stayed in DeckyReloaded (diff_fixture), so the
-run is skipped here until it is rebuilt on dk-plugin (DeckyKit 2, stage 3).
+The run needs the fixture's Rust backend at BINARY (dk-plugin's example: `cargo build --release -p dk-plugin --example
+diff_fixture --target <machine>-unknown-linux-musl`) and user namespaces; without them it is skipped, unless
+DK_REQUIRE_RUST_BACKEND is set (CI sets it).
 """
 
 import json
@@ -18,7 +18,7 @@ sys.path.insert(0, str(HERE))
 from diff import compare  # noqa: E402
 
 FIXTURE = HERE / "diff-fixture"
-BINARY = HERE.parents[1] / "target" / f"{platform.machine()}-unknown-linux-musl" / "release" / "diff_fixture"
+BINARY = HERE.parents[1] / "target" / f"{platform.machine()}-unknown-linux-musl" / "release" / "examples" / "diff_fixture"
 
 
 def side(**changes):
@@ -56,7 +56,7 @@ class Compare(unittest.TestCase):
 @unittest.skipUnless(sys.platform == "linux", "Linux only")
 class Run(unittest.TestCase):
     def setUp(self):
-        required = os.environ.get("DRL_REQUIRE_RUST_BACKEND")
+        required = os.environ.get("DK_REQUIRE_RUST_BACKEND")
         if os.geteuid() == 0:
             self.skipTest("diff.py runs as a normal user")
         if not BINARY.exists():

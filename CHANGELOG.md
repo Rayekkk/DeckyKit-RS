@@ -16,6 +16,8 @@
 - `dk::fs::load_settings`: settings merged over their defaults, value by value of the same type.
 - `dk::plugin_version` (Decky's, then plugin.json's, then the build's), `dk::user_home` (never empty or relative)
   and `dk::time` (UTC ISO dates).
+- `tools/compare` runs whole again: its Rust fixture backend is `dk-plugin`'s `diff_fixture` example, and CI runs
+  the comparison of it against its Python original.
 - `steam` feature with `dk::steam`: one parser for binary KeyValues (`shortcuts.vdf`, every value type) and one
   for text KeyValues (`libraryfolders.vdf`, app manifests, escaped quotes), both with a depth limit; the libraries,
   the installed apps and the shortcuts, skipping a damaged file. `dk::steam::fake` builds a Steam folder for tests.

@@ -109,5 +109,11 @@ jobs:
         run: python -W error -m unittest discover -s tests -p "test_*.py"
       - name: Test harness self-checks (the RPC contract parsers)
         run: python -W error -m unittest discover -s testing -p "*rpc_contract*.py"
-      - name: Comparison tool tests (Linux only)
+      - name: The comparison fixture's Rust backend
+        run: cargo build --release --locked -q -p dk-plugin --example diff_fixture --target x86_64-unknown-linux-musl
+      - name: Let a normal user make the namespaces diff.py runs both sides in (Ubuntu 24.04 restricts them)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Comparison tool tests, with a whole run of Python against Rust (Linux only)
         run: python -W error -m unittest discover -s tools/compare -p "test_*.py"
+        env:
+          DK_REQUIRE_RUST_BACKEND: '1'
