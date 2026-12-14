@@ -37,8 +37,8 @@ Everything a plugin takes from here comes from one tag, so Cargo, npm and the wo
 | **Python** | 3.14, for the shim's tests and the plugin's RPC contract test |
 | **cargo-deny** | For the licence and source checks (CI runs it) |
 
-Not checked yet: the reusable workflows have not run on GitHub, and no plugin builds from a tag of this repository
-yet. The crates and scripts are the ones my Rust plugin ports use today as copies.
+Not checked yet: `plugin-release.yml` has not made a release yet, and DeckyLS is the only plugin that builds from a
+tag of this repository; the other Rust ports still use copies of the same crates and scripts.
 
 ## Installation
 

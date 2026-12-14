@@ -21,6 +21,7 @@ pub mod args;
 mod errno;
 pub mod fs;
 pub mod json;
+#[cfg(feature = "net")]
 pub mod net;
 pub mod process;
 pub mod rpc;
@@ -28,6 +29,7 @@ pub mod rpc;
 pub mod steam;
 pub mod sys;
 pub mod time;
+#[cfg(feature = "update")]
 pub mod update;
 
 use std::borrow::Cow;

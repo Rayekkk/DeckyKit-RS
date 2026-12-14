@@ -37,7 +37,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Value, json};
 
 use crate::net::{self, Cancel, Redirects};
-use crate::{Error, fs};
+use crate::{Error, blocking, fs};
 
 /// Where release metadata comes from.
 pub const API_HOSTS: &[&str] = &["api.github.com"];
@@ -750,8 +750,6 @@ fn alive(closed: &AtomicBool) -> Result<(), Error> {
         false => Ok(()),
     }
 }
-
-use crate::blocking;
 
 /// The download folder, found and vetted, and whether the release is already saved there.
 struct Place {

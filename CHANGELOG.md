@@ -20,6 +20,11 @@
   for text KeyValues (`libraryfolders.vdf`, app manifests, escaped quotes), both with a depth limit; the libraries,
   the installed apps and the shortcuts, skipping a damaged file. `dk::steam::fake` builds a Steam folder for tests.
 
+### 🔧 Changed
+
+- HTTPS and the updater are features: a plugin that uses `dk::net` or `dk::update` adds `features = ["net"]` or
+  `["update"]` to its `deckykit` dependency; one without them builds without hyper and rustls.
+
 ## [0.1.0] - 2026-12-14
 
 ### ✨ Added

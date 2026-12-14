@@ -7,19 +7,35 @@ in Cargo, npm and its workflows; `build/check-copies.mjs` checks that the three 
 
 ### The dk crate
 
-Package `deckykit`, library `dk` (`crates/dk`), BSD-3-Clause.
+Package `deckykit`, library `dk` (`crates/dk`), BSD-3-Clause. Features (none by default): `net`, `update` (with
+`net`), `steam`, and `testing` for a plugin's `dev-dependencies` only:
+
+```toml
+[dependencies]
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "vX.Y.Z", version = "=X.Y.Z", features = ["update", "steam"] }
+
+[dev-dependencies]
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "vX.Y.Z", version = "=X.Y.Z", features = ["testing"] }
+```
 
 | Module | What it gives a plugin |
 |---|---|
 | `dk::rpc` | Methods with required and optional arguments (Python's `TypeError` for a wrong count), calls that wait for the plugin's start, errors that reach the panel only as refusals written for users |
 | `dk::args` | A method's arguments with their defaults |
-| `dk::fs` | Atomic writes (unique temp name, fsync, optional symlink refusal), JSON stores with `.last-good` and `.corrupt-*` copies, `realpath`, `sha256_file` |
+| `dk::fs` | Atomic writes (unique temp name, fsync, optional symlink refusal), JSON stores with `.last-good` and `.corrupt-*` copies, settings over their defaults (`load_settings`), `sweep_temp` for a start, `realpath`, `sha256`, `sha256_file` |
+| `dk::fs::record` | `Record`: the only way to put files into game folders and take them back, without ever touching a file the user put there |
+| `dk::fs::fault` | (`testing`) a full disk, an error or a kill at any step of dk's writes, for failure tests |
+| `dk::steam` | (`steam`) Steam's binary and text KeyValues with a depth limit, libraries, installed apps, shortcuts; `dk::steam::fake` (`testing`) builds a Steam folder for tests |
+| `dk::time` | UTC ISO dates |
 | `dk::json` | Strict JSON reading and writing byte for byte as Python's `json` module writes it |
 | `dk::process` | Other programs with the system's libraries and a timeout, the user's session environment |
-| `dk::net` | HTTPS with verified TLS (webpki roots), bounded in size and time, downloads with cancel |
-| `dk::update` | The plugin's own update from GitHub releases into the user's Downloads |
+| `dk::net` | (`net`) HTTPS with verified TLS (webpki roots), bounded in size and time, downloads with cancel |
+| `dk::update` | (`update`) The plugin's own update from GitHub releases into the user's Downloads |
 | `dk::sys` | System calls without a safe interface (an amdgpu query); the only `unsafe` code |
 | `dk::plugin` | The `dk-plugin` crate, re-exported |
+
+Also at the top: `dk::blocking` (work off the event loop, a panic as `PanicException`), `dk::plugin_version` and
+`dk::user_home` (never empty or relative).
 
 Every error is a `dk::Error` named like the exception Python raises in the same place, so ports from Python answer
 the panel the same way.
@@ -150,9 +166,14 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
   root, the aarch64 build and cargo deny: all passed.
 - `tests/test_build.py` (44 tests of the build scripts and the panel code on a fixture plugin with the package
   installed in its `node_modules`) on Windows, and `tests/check-copies.test.mjs`.
+- `tests/test_shim_contract.py`: the shim and an example backend under Decky Loader 3.3.1's own plugin code (calls,
+  errors, events, restart, stop, uninstall), in WSL and in CI.
+- Failure tests of `dk::fs` and `Record` at every step of a write (full disk, error, kill) and property tests of the
+  Steam parsers and dates.
 - `tools/compare` unit tests in WSL; its full run is skipped until its Rust fixture backend is rebuilt here.
 - The crates are the code my six Rust plugin ports use today as copies; DeckyLS ran on a Legion Go 2 with Decky
-  Loader 3.3.1. No plugin builds from a tag yet, and the reusable workflows have not run on GitHub.
+  Loader 3.3.1. DeckyLS builds from tag v0.1.0 and its `plugin-checks.yml` run passed on GitHub;
+  `plugin-release.yml` has not made a release yet.
 
 ## How it works
 

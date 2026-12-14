@@ -33,7 +33,7 @@ jobs:
         run: bash build/check-rust.sh .
       - name: Each feature of dk on its own (what a plugin builds)
         run: |
-          for features in "" steam testing steam,testing; do
+          for features in "" net update steam testing net,steam,testing; do
             echo "features: [$features]"
             cargo clippy -p deckykit --lib --locked -q --no-default-features ${features:+--features $features} -- -D warnings
           done
