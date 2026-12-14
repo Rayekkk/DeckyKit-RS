@@ -208,6 +208,16 @@ impl Drop for TempDir {
 /// `Result` with an [`Error`].
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// Work off the event loop's thread (file work on a slow card must not stall the plugin's other calls); a panic in
+/// it is a `PanicException`.
+pub async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|e| Err(Error::new("PanicException", e.to_string())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

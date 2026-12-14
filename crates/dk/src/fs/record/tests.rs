@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: BSD-3-Clause
+//! dk::fs::Record against the bugs of the Python originals it replaces (BUGHUNT B1, B2, B4, B6, B11).
+
+use std::cell::RefCell;
+
+use serde_json::json;
+
+use super::*;
+use crate::TempDir;
+use crate::fs::fault::{self, Step};
+
+struct Game {
+    dir: TempDir,
+    record: Record,
+}
+
+fn game() -> Game {
+    let dir = TempDir::new();
+    std::fs::create_dir(dir.join("game")).unwrap();
+    let mut record = Record::open(dir.join("installed.json"), "The list of games set up", None);
+    record
+        .add(
+            "620",
+            json!({"target_dir": dir.join("game").to_string_lossy(), "name": "Portal 2"}),
+        )
+        .unwrap();
+    Game { dir, record }
+}
+
+impl Game {
+    fn file(&self, name: &str) -> PathBuf {
+        self.dir.join("game").join(name)
+    }
+
+    fn on_disk(&self) -> Record {
+        Record::open(self.dir.join("installed.json"), "x", None)
+    }
+}
+
+#[test]
+fn a_placed_file_is_recorded_with_its_hash_and_taken_back() {
+    let mut g = game();
+    assert_eq!(
+        g.record.place("620", "dxgi.dll", b"ours").unwrap(),
+        Placed::Written
+    );
+    assert_eq!(std::fs::read(g.file("dxgi.dll")).unwrap(), b"ours");
+    assert_eq!(
+        g.on_disk().entries["620"]["files"]["dxgi.dll"],
+        json!(crate::fs::sha256(b"ours"))
+    );
+    assert_eq!(g.on_disk().entries["620"]["name"], json!("Portal 2"));
+    // ours: written over
+    assert_eq!(
+        g.record.place("620", "dxgi.dll", b"newer").unwrap(),
+        Placed::Written
+    );
+    assert_eq!(
+        g.record.take_back("620", "dxgi.dll").unwrap(),
+        Taken::Removed
+    );
+    assert!(!g.file("dxgi.dll").exists());
+    assert!(g.on_disk().files("620").is_empty());
+}
+
+#[test]
+fn a_users_identical_file_is_left_alone_and_never_deleted() {
+    // FSR4 1.4.0: an AMD file the user put there was taken as the plugin's and deleted on turning off
+    let mut g = game();
+    std::fs::write(g.file("amdxc64.dll"), b"same").unwrap();
+    assert_eq!(
+        g.record.place("620", "amdxc64.dll", b"same").unwrap(),
+        Placed::AlreadyThere
+    );
+    assert!(g.record.files("620").is_empty());
+    assert_eq!(
+        g.record.take_back("620", "amdxc64.dll").unwrap(),
+        Taken::NotOurs
+    );
+    assert_eq!(std::fs::read(g.file("amdxc64.dll")).unwrap(), b"same");
+}
+
+#[test]
+fn a_users_different_file_is_never_overwritten() {
+    let mut g = game();
+    std::fs::write(g.file("dxgi.dll"), b"the game's").unwrap();
+    let e = g.record.place("620", "dxgi.dll", b"ours").unwrap_err();
+    assert_eq!(e.name(), NOT_OURS);
+    assert_eq!(std::fs::read(g.file("dxgi.dll")).unwrap(), b"the game's");
+    assert!(g.on_disk().files("620").is_empty());
+}
+
+#[test]
+fn a_file_changed_since_is_kept_and_forgotten() {
+    let mut g = game();
+    g.record.place("620", "dxgi.dll", b"ours").unwrap();
+    std::fs::write(g.file("dxgi.dll"), b"a game update").unwrap();
+    assert_eq!(
+        g.record.take_back("620", "dxgi.dll").unwrap(),
+        Taken::Changed
+    );
+    assert_eq!(std::fs::read(g.file("dxgi.dll")).unwrap(), b"a game update");
+    assert!(g.on_disk().files("620").is_empty());
+}
+
+#[test]
+fn a_folder_shared_by_two_apps_keeps_its_files_until_the_last_one() {
+    // FSR4 1.4.0: turning off one of two apps with the same folder broke the other
+    let mut g = game();
+    let folder = g.dir.join("game").to_string_lossy().into_owned();
+    g.record.add("621", json!({"target_dir": folder})).unwrap();
+    g.record.place("620", "dxgi.dll", b"ours").unwrap();
+    g.record.place("621", "dxgi.dll", b"ours").unwrap();
+    assert_eq!(g.record.sharing("620"), vec!["621".to_owned()]);
+    assert_eq!(
+        g.record.take_back("620", "dxgi.dll").unwrap(),
+        Taken::Shared
+    );
+    assert!(g.file("dxgi.dll").exists());
+    g.record.forget("620").unwrap();
+    assert_eq!(
+        g.record.take_back("621", "dxgi.dll").unwrap(),
+        Taken::Removed
+    );
+    assert!(!g.file("dxgi.dll").exists());
+}
+
+#[test]
+fn a_damaged_record_refuses_every_change() {
+    let g = game();
+    let path = g.dir.join("installed.json");
+    std::fs::write(&path, b"{\"620\": 1}").unwrap();
+    std::fs::remove_file(g.dir.join("installed.json.last-good")).unwrap();
+    let mut record = Record::open(path.clone(), "The list of games set up", None);
+    assert!(
+        record
+            .problem
+            .starts_with("The list of games set up is damaged"),
+        "{}",
+        record.problem
+    );
+    let e = record.add("1", json!({"target_dir": "/x"})).unwrap_err();
+    assert_eq!(e.name(), RECORD_ERROR);
+    assert_eq!(std::fs::read(&path).unwrap(), b"{\"620\": 1}");
+}
+
+#[test]
+fn a_validator_sees_the_plugins_own_fields() {
+    let g = game();
+    let validate = |data: &Value| match data["620"].get("name") {
+        Some(Value::String(_)) => Ok(()),
+        _ => Err("no name".to_owned()),
+    };
+    assert!(
+        Record::open(g.dir.join("installed.json"), "x", Some(&validate))
+            .problem
+            .is_empty()
+    );
+    let refuse = |_: &Value| Err("no".to_owned());
+    std::fs::remove_file(g.dir.join("installed.json.last-good")).unwrap();
+    assert!(
+        !Record::open(g.dir.join("installed.json"), "x", Some(&refuse))
+            .problem
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_name_that_is_a_path_is_refused() {
+    let mut g = game();
+    for name in ["", ".", "..", "../x", "a/b", "a\\b"] {
+        assert_eq!(
+            g.record.place("620", name, b"x").unwrap_err().name(),
+            "ValueError",
+            "{name}"
+        );
+    }
+    assert_eq!(
+        g.record.place("999", "x", b"x").unwrap_err().name(),
+        "KeyError"
+    );
+}
+
+/// The index of the step where `place` opens the game's file (after the record's own writes).
+fn file_open_step(g: &mut Game) -> usize {
+    fault::record();
+    g.record.place("620", "probe", b"x").unwrap();
+    let steps = fault::steps();
+    fault::clear();
+    g.record.take_back("620", "probe").unwrap();
+    steps.iter().rposition(|s| *s == Step::Open).unwrap()
+}
+
+#[test]
+fn a_kill_before_the_file_exists_leaves_it_recorded_and_found_gone() {
+    let mut g = game();
+    let at = file_open_step(&mut g);
+    fault::kill_at_step(at);
+    assert_eq!(
+        g.record
+            .place("620", "dxgi.dll", b"ours")
+            .unwrap_err()
+            .name(),
+        fault::KILLED
+    );
+    fault::clear();
+    let mut reopened = g.on_disk();
+    assert_eq!(reopened.files("620"), vec!["dxgi.dll".to_owned()]); // recorded first
+    assert!(!g.file("dxgi.dll").exists());
+    assert_eq!(reopened.take_back("620", "dxgi.dll").unwrap(), Taken::Gone);
+    assert!(reopened.files("620").is_empty());
+}
+
+#[test]
+fn a_full_disk_at_any_step_of_place_leaves_record_and_folder_consistent() {
+    let mut g = game();
+    let steps = {
+        fault::record();
+        g.record.place("620", "probe", b"x").unwrap();
+        let n = fault::steps().len();
+        fault::clear();
+        g.record.take_back("620", "probe").unwrap();
+        n
+    };
+    for k in 0..steps {
+        fault::fail_at_step(k, fault::ENOSPC);
+        // a failed copy of the record's last-good file is not a failed save: the place goes on then
+        let placed = g.record.place("620", "dxgi.dll", b"ours").is_ok();
+        fault::clear();
+        assert_eq!(placed, g.file("dxgi.dll").exists(), "step {k}");
+        let on_disk = g.on_disk();
+        // the file never exists without its record line
+        if g.file("dxgi.dll").exists() {
+            assert_eq!(
+                on_disk.files("620"),
+                vec!["dxgi.dll".to_owned()],
+                "step {k}"
+            );
+        }
+        assert_eq!(
+            g.record.files("620"),
+            on_disk.files("620"),
+            "step {k}: memory and disk agree"
+        );
+        if !g.record.files("620").is_empty() {
+            assert!(matches!(
+                g.record.take_back("620", "dxgi.dll").unwrap(),
+                Taken::Gone | Taken::Removed
+            ));
+        }
+        assert!(!g.file("dxgi.dll").exists(), "step {k}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recorded_file_replaced_by_a_link_is_never_written_through_or_removed() {
+    let mut g = game();
+    g.record.place("620", "dxgi.dll", b"ours").unwrap();
+    let outside = g.dir.join("outside");
+    std::fs::write(&outside, b"keep").unwrap();
+    std::fs::remove_file(g.file("dxgi.dll")).unwrap();
+    std::os::unix::fs::symlink(&outside, g.file("dxgi.dll")).unwrap();
+    assert_eq!(
+        g.record
+            .place("620", "dxgi.dll", b"evil")
+            .unwrap_err()
+            .name(),
+        crate::fs::UNSAFE_PATH
+    );
+    assert_eq!(std::fs::read(&outside).unwrap(), b"keep");
+    assert_eq!(
+        g.record.take_back("620", "dxgi.dll").unwrap(),
+        Taken::Changed
+    );
+    assert!(g.file("dxgi.dll").is_symlink());
+}
+
+fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+#[test]
+fn a_change_keeps_its_copy_and_a_panic_reopens_the_record() {
+    let g = game();
+    let record = RefCell::new(g.record.clone());
+    block_on(change(&record, |r| {
+        r.place("620", "a.dll", b"a").map(|_| ())
+    }))
+    .unwrap();
+    assert_eq!(record.borrow().files("620"), vec!["a.dll".to_owned()]);
+    let e = block_on(change(&record, |r| -> Result<(), Error> {
+        r.place("620", "b.dll", b"b")?;
+        panic!("a bug")
+    }))
+    .unwrap_err();
+    assert_eq!(e.name(), "PanicException");
+    // the copy is lost with the panic, the file is not: the record is read again
+    assert_eq!(
+        record.borrow().files("620"),
+        vec!["a.dll".to_owned(), "b.dll".to_owned()]
+    );
+}

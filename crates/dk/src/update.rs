@@ -751,14 +751,7 @@ fn alive(closed: &AtomicBool) -> Result<(), Error> {
     }
 }
 
-/// File work off the event loop's thread (a slow card must not stall the plugin's other calls).
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, Error> + Send + 'static,
-) -> Result<T, Error> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .unwrap_or_else(|e| Err(Error::new("PanicException", e.to_string())))
-}
+use crate::blocking;
 
 /// The download folder, found and vetted, and whether the release is already saved there.
 struct Place {

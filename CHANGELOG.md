@@ -9,6 +9,10 @@
 - `dk::fs::sweep_temp`: removes the temp files killed writes left in a folder, for a plugin's start.
 - `tests/test_shim_contract.py`: the shim and an example backend (`dk-plugin`'s `contract` example) run under Decky
   Loader 3.3.1's own plugin code in CI: calls, errors, events, restart, stop and uninstall.
+- `dk::fs::Record`: the record of the files a plugin puts into game folders and the only way it writes or removes
+  them there. A file is recorded before it is written; a user's file is never overwritten or deleted; a changed file
+  is kept; a folder shared by two apps keeps its files until the last one; a damaged record refuses every change.
+- `dk::fs::sha256` for bytes and `dk::blocking` (work off the event loop, a panic as `PanicException`).
 - `steam` feature with `dk::steam`: one parser for binary KeyValues (`shortcuts.vdf`, every value type) and one
   for text KeyValues (`libraryfolders.vdf`, app manifests, escaped quotes), both with a depth limit; the libraries,
   the installed apps and the shortcuts, skipping a damaged file. `dk::steam::fake` builds a Steam folder for tests.

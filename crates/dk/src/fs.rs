@@ -54,6 +54,8 @@ pub const ORPHAN_AGE: Duration = Duration::from_secs(60);
 pub const UNSAFE_PATH: &str = "UnsafePath";
 const CHUNK: usize = 1 << 20;
 
+pub mod record;
+
 #[cfg(feature = "testing")]
 pub mod fault;
 #[cfg(not(feature = "testing"))]
@@ -324,6 +326,12 @@ pub fn sha256_file(path: &Path) -> Result<String, Error> {
         digest.update(&buf[..n]);
     }
     Ok(hex(&digest.finalize()))
+}
+
+/// The SHA-256 of bytes, in lower-case hex.
+pub fn sha256(data: &[u8]) -> String {
+    use sha2::Digest;
+    hex(&sha2::Sha256::digest(data))
 }
 
 /// Lower-case hex digits of bytes.
