@@ -60,6 +60,11 @@ def can_symlink(folder):
         return False
 
 
+# CI on a tag push sets these, and package.mjs then checks the fixture's version against the tag: it is no release.
+for _name in ("GITHUB_REF_TYPE", "GITHUB_REF_NAME"):
+    os.environ.pop(_name, None)
+
+
 class Fixture:
     """A fresh copy of the fixture plugin with the shared files in place."""
 
