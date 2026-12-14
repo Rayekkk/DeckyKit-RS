@@ -16,7 +16,8 @@
 //!   sets the new file's owner whatever was there. Folders are made with the umask unless `folder_mode` is given.
 //! - Once the new file is in place, a failed folder fsync is not a failed write (`strict_sync` makes it one); the
 //!   answer is `false` then.
-//! - Temp files of a killed write (older than a minute) are removed by the next write of that file.
+//! - Temp files of a killed write (older than a minute) are removed by the next write of that file;
+//!   [`sweep_temp`] removes them from a whole folder at start.
 //! - Reads take at most `limit` bytes. JSON is read strictly ([`crate::json::parse`]); a JSON write refuses anything
 //!   its own reader would refuse, before touching any file.
 //! - JSON stores keep `<file>.last-good`: a copy of what was just written (made on the first read too). Only damaged
@@ -52,6 +53,42 @@ pub const ORPHAN_AGE: Duration = Duration::from_secs(60);
 /// The class of a refused path (`dk_fs.UnsafePath`, an `OSError`).
 pub const UNSAFE_PATH: &str = "UnsafePath";
 const CHUNK: usize = 1 << 20;
+
+#[cfg(feature = "testing")]
+pub mod fault;
+#[cfg(not(feature = "testing"))]
+mod fault {
+    // Without the `testing` feature every check is a no-op.
+    use std::fs::File;
+
+    use crate::Error;
+
+    #[allow(dead_code)] // the steps a platform does not take
+    pub(crate) enum Step {
+        Folder,
+        Open,
+        Write,
+        Sync,
+        Rename,
+        SyncFolder,
+    }
+
+    #[inline(always)]
+    pub(crate) fn check(_: Step) -> Result<(), Error> {
+        Ok(())
+    }
+
+    #[inline(always)]
+    pub(crate) fn limit(_: &File) -> Result<(), Error> {
+        Ok(())
+    }
+
+    #[inline(always)]
+    pub(crate) fn may_clean() -> bool {
+        true
+    }
+}
+use fault::Step;
 
 fn unsafe_path(message: String) -> Error {
     Error::new(UNSAFE_PATH, message)
@@ -194,6 +231,7 @@ fn target(path: &Path, no_links: Option<bool>) -> Result<(PathBuf, String, bool)
 
 fn make_folder(folder: &Path, strict: bool, folder_mode: Option<u32>) -> Result<(), Error> {
     if std::fs::symlink_metadata(folder).is_err() {
+        fault::check(Step::Folder)?;
         create_folders(folder, folder_mode)?;
     }
     let info = std::fs::symlink_metadata(folder)?;
@@ -223,6 +261,7 @@ fn create_folders(folder: &Path, folder_mode: Option<u32>) -> Result<(), Error> 
 }
 
 fn copy_into(data: Content, file: &mut File) -> Result<(), Error> {
+    fault::check(Step::Write)?;
     match data {
         Content::Bytes(bytes) => file.write_all(bytes)?,
         Content::Writer(write) => write(file)?,
@@ -238,6 +277,8 @@ fn copy_into(data: Content, file: &mut File) -> Result<(), Error> {
         }
     }
     file.flush()?;
+    fault::limit(file)?;
+    fault::check(Step::Sync)?;
     file.sync_all()?;
     Ok(())
 }
@@ -290,6 +331,64 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The parts of a temp file name this module writes: `.<leaf>.<pid>.<12 hex>.tmp` gives (leaf, pid).
+fn temp_name(name: &str) -> Option<(&str, u32)> {
+    let rest = name.strip_prefix('.')?.strip_suffix(".tmp")?;
+    let (rest, tag) = rest.rsplit_once('.')?;
+    let (leaf, pid) = rest.rsplit_once('.')?;
+    let hex = tag.len() == 12 && tag.bytes().all(|b| b.is_ascii_hexdigit());
+    (hex && !leaf.is_empty()).then_some(())?;
+    Some((leaf, pid.parse().ok()?))
+}
+
+fn alive(pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    return Path::new(&format!("/proc/{pid}")).exists();
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        true // no cheap check: keep it until it is old
+    }
+}
+
+/// Remove the temp files killed writes left in `folder` (not below it) and return their names. Call it before this
+/// process's first write there: its own temp files count as left over, and so do those of a dead process; a live
+/// process's are kept until older than [`ORPHAN_AGE`]. Symlinks and folders are never touched.
+pub fn sweep_temp(folder: &Path) -> Result<Vec<String>, Error> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e.into()),
+    };
+    let own = std::process::id();
+    let mut removed = vec![];
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some((_, pid)) = temp_name(&name) else {
+            continue;
+        };
+        let info = entry.metadata()?; // DirEntry::metadata does not follow symlinks
+        if !info.is_file() {
+            continue;
+        }
+        let old = info
+            .modified()
+            .ok()
+            .and_then(|m| SystemTime::now().duration_since(m).ok())
+            .is_some_and(|age| age > ORPHAN_AGE);
+        if pid == own || !alive(pid) || old {
+            match std::fs::remove_file(entry.path()) {
+                Ok(()) => removed.push(name),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    removed.sort();
+    Ok(removed)
+}
+
 /// Replace `path` with `data` (see the module's guarantees). `true`, or `false` when only the folder's fsync failed.
 pub fn write_atomic(path: &Path, data: Content, options: &WriteOptions) -> Result<bool, Error> {
     let (folder, leaf, strict) = target(path, options.no_links)?;
@@ -333,19 +432,23 @@ fn write_portable(
     }
     let tmp = folder.join(format!(".{leaf}.{}.{}.tmp", std::process::id(), token(6)));
     let result = (|| {
+        fault::check(Step::Open)?;
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&tmp)?;
         copy_into(data, &mut file)?;
         drop(file);
-        let mut rename = || std::fs::rename(&tmp, &target).map_err(Error::from);
+        let mut rename = || {
+            fault::check(Step::Rename)?;
+            std::fs::rename(&tmp, &target).map_err(Error::from)
+        };
         match options.commit {
             Some(commit) => commit(&mut rename),
             None => rename(),
         }
     })();
-    if std::fs::symlink_metadata(&tmp).is_ok() {
+    if fault::may_clean() && std::fs::symlink_metadata(&tmp).is_ok() {
         let _ = std::fs::remove_file(&tmp);
     }
     result.map(|()| true)
@@ -426,6 +529,9 @@ mod unix {
         };
         let tmp = format!(".{leaf}.{}.{}.tmp", std::process::id(), token(6));
         let result = write_in(dir.as_fd(), leaf, &tmp, data, options);
+        if !fault::may_clean() {
+            return result;
+        }
         match nix::unistd::unlinkat(dir.as_fd(), tmp.as_str(), UnlinkatFlags::NoRemoveDir) {
             Ok(()) | Err(Errno::ENOENT) => {}
             Err(e) if result.is_ok() => return Err(os(e)),
@@ -464,6 +570,7 @@ mod unix {
         };
         let flags =
             OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_CLOEXEC | OFlag::O_NOFOLLOW;
+        fault::check(Step::Open)?;
         let fd = nix::fcntl::openat(dir, tmp, flags, mode(0o600)).map_err(os)?;
         let bits = match (&existing, options.mode) {
             (Some(info), None) => info.st_mode & 0o7777,
@@ -484,14 +591,17 @@ mod unix {
         let mut file = File::from(fd);
         copy_into(data, &mut file)?;
         drop(file);
-        let mut rename = || nix::fcntl::renameat(dir, tmp, dir, leaf).map_err(os);
+        let mut rename = || {
+            fault::check(Step::Rename)?;
+            nix::fcntl::renameat(dir, tmp, dir, leaf).map_err(os)
+        };
         match options.commit {
             Some(commit) => commit(&mut rename)?,
             None => rename()?,
         }
-        match nix::unistd::fsync(dir) {
+        match fault::check(Step::SyncFolder).and_then(|()| nix::unistd::fsync(dir).map_err(os)) {
             Ok(()) => Ok(true),
-            Err(e) if options.strict_sync => Err(os(e)),
+            Err(e) if options.strict_sync => Err(e),
             // the new file is in place and on disk: a failure now would make the caller roll back against it
             Err(_) => Ok(false),
         }

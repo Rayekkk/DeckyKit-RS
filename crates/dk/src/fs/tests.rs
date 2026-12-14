@@ -789,3 +789,203 @@ mod posix {
         assert_eq!(e.message(), "theirs belongs to another user");
     }
 }
+
+/// The shared failure tests (DeckyKit TESTING.md §3) run against dk::fs's own writes.
+mod faults {
+    use super::*;
+    use crate::fs::fault::{self, Step};
+
+    fn temps(dir: &TempDir) -> Vec<String> {
+        names(dir)
+            .into_iter()
+            .filter(|n| n.ends_with(".tmp"))
+            .collect()
+    }
+
+    fn steps_of_a_write(path: &Path) -> Vec<Step> {
+        fault::record();
+        write_atomic(path, Content::Bytes(b"new"), &plain()).unwrap();
+        let steps = fault::steps();
+        fault::clear();
+        steps
+    }
+
+    #[test]
+    fn a_write_takes_its_steps_in_order() {
+        let dir = TempDir::new();
+        let path = dir.join("sub").join("f");
+        let mut expected = vec![
+            Step::Folder,
+            Step::Open,
+            Step::Write,
+            Step::Sync,
+            Step::Rename,
+        ];
+        if cfg!(unix) {
+            expected.push(Step::SyncFolder);
+        }
+        assert_eq!(steps_of_a_write(&path), expected);
+    }
+
+    #[test]
+    fn a_full_disk_at_any_byte_keeps_the_old_file_and_leaves_no_temp() {
+        let dir = TempDir::new();
+        let path = dir.join("f");
+        let new = b"0123456789";
+        for n in 0..new.len() as u64 {
+            write(&path, b"old");
+            fault::fail_after_bytes(n, fault::ENOSPC);
+            let e = write_atomic(&path, Content::Bytes(new), &plain()).unwrap_err();
+            fault::clear();
+            assert_eq!(e.errno(), Some(fault::ENOSPC), "after {n} bytes");
+            assert_eq!(read(&path), b"old", "after {n} bytes");
+            assert_eq!(temps(&dir), Vec::<String>::new(), "after {n} bytes");
+        }
+        fault::fail_after_bytes(new.len() as u64, fault::ENOSPC);
+        write_atomic(&path, Content::Bytes(new), &plain()).unwrap();
+        fault::clear();
+        assert_eq!(read(&path), new);
+    }
+
+    #[test]
+    fn a_full_disk_fails_a_reader_and_a_writer_too() {
+        let dir = TempDir::new();
+        let path = dir.join("f");
+        write(&path, b"old");
+        fault::fail_after_bytes(2, fault::ENOSPC);
+        let mut reader: &[u8] = b"abcdef";
+        assert!(write_atomic(&path, Content::Reader(&mut reader), &plain()).is_err());
+        let mut fill = |f: &mut File| Ok(f.write_all(b"abcdef")?);
+        assert!(write_atomic(&path, Content::Writer(&mut fill), &plain()).is_err());
+        fault::clear();
+        assert_eq!(read(&path), b"old");
+        assert_eq!(temps(&dir), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_error_at_any_step_leaves_a_whole_file_and_no_temp() {
+        let dir = TempDir::new();
+        let path = dir.join("f");
+        write(&path, b"old");
+        let steps = steps_of_a_write(&path);
+        for (k, step) in steps.iter().enumerate() {
+            write(&path, b"old");
+            fault::fail_at_step(k, fault::EIO);
+            let result = write_atomic(&path, Content::Bytes(b"new"), &plain());
+            fault::clear();
+            match step {
+                // the new file is already in place: only a strict write fails then
+                Step::SyncFolder => assert!(!result.unwrap()),
+                _ => assert_eq!(result.unwrap_err().errno(), Some(fault::EIO), "{step:?}"),
+            }
+            let after = read(&path);
+            let renamed = matches!(step, Step::SyncFolder);
+            assert_eq!(
+                after,
+                if renamed { &b"new"[..] } else { b"old" },
+                "{step:?}"
+            );
+            assert_eq!(temps(&dir), Vec::<String>::new(), "{step:?}");
+        }
+    }
+
+    #[test]
+    fn a_kill_at_any_step_leaves_a_whole_file_and_the_sweep_removes_the_temp() {
+        let dir = TempDir::new();
+        let path = dir.join("f");
+        write(&path, b"old");
+        let steps = steps_of_a_write(&path);
+        let mut left_behind = 0;
+        for (k, step) in steps.iter().enumerate() {
+            write(&path, b"old");
+            fault::kill_at_step(k);
+            let result = write_atomic(&path, Content::Bytes(b"new"), &plain());
+            fault::clear(); // the restart
+            // a kill at the folder's fsync is reported like any failed folder fsync: the new file is in place
+            if let Err(e) = result {
+                assert_eq!(e.name(), fault::KILLED, "{step:?}");
+            }
+            let after = read(&path);
+            assert!(after == b"old" || after == b"new", "{step:?}: {after:?}");
+            let left = temps(&dir);
+            left_behind += left.len();
+            assert_eq!(sweep_temp(&dir.0).unwrap(), left, "{step:?}");
+            assert_eq!(temps(&dir), Vec::<String>::new(), "{step:?}");
+        }
+        assert!(
+            left_behind >= 3,
+            "a killed write leaves its temp file from Write to Rename"
+        );
+    }
+
+    #[test]
+    fn a_failed_json_write_keeps_the_store_and_its_good_copy() {
+        let dir = TempDir::new();
+        let path = dir.join("s.json");
+        let options = Json::default();
+        write_json(&path, &json!({"a": 1}), &options).unwrap();
+        fault::fail_after_bytes(1, fault::ENOSPC);
+        assert!(write_json(&path, &json!({"a": 2}), &options).is_err());
+        fault::clear();
+        assert_eq!(
+            read_json(&path, json!({}), &options).unwrap(),
+            json!({"a": 1})
+        );
+        assert_eq!(temps(&dir), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_sweep_removes_only_temp_files_of_dead_or_own_writes() {
+        let dir = TempDir::new();
+        let own = format!(".f.{}.aaaaaaaaaaaa.tmp", std::process::id());
+        let dead = ".f.4000000000.bbbbbbbbbbbb.tmp".to_string(); // above any pid_max
+        for name in [
+            &own,
+            &dead,
+            &"f".into(),
+            &".f.tmp".into(),
+            &".f.1.short.tmp".into(),
+        ] {
+            write(&dir.join(name), b"x");
+        }
+        std::fs::create_dir(dir.join(".d.1.cccccccccccc.tmp")).unwrap();
+        let mut expected = vec![own, dead];
+        if !cfg!(target_os = "linux") {
+            expected.retain(|n| !n.contains("4000000000")); // no way to tell it is dead
+        }
+        expected.sort();
+        assert_eq!(sweep_temp(&dir.0).unwrap(), expected);
+        assert!(
+            dir.join("f").exists()
+                && dir.join(".f.tmp").exists()
+                && dir.join(".f.1.short.tmp").exists()
+        );
+        assert!(dir.join(".d.1.cccccccccccc.tmp").is_dir());
+        assert_eq!(
+            sweep_temp(&dir.join("missing")).unwrap(),
+            Vec::<String>::new()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_sweep_does_not_follow_or_remove_a_symlink() {
+        let dir = TempDir::new();
+        write(&dir.join("target"), b"keep");
+        let link = format!(".f.{}.aaaaaaaaaaaa.tmp", std::process::id());
+        std::os::unix::fs::symlink(dir.join("target"), dir.join(&link)).unwrap();
+        assert_eq!(sweep_temp(&dir.0).unwrap(), Vec::<String>::new());
+        assert_eq!(read(&dir.join("target")), b"keep");
+    }
+
+    #[test]
+    fn a_missing_folder_that_cannot_be_made_fails_before_any_file() {
+        let dir = TempDir::new();
+        fault::fail_at_step(0, fault::EACCES);
+        let e =
+            write_atomic(&dir.join("sub").join("f"), Content::Bytes(b"x"), &plain()).unwrap_err();
+        fault::clear();
+        assert_eq!(e.errno(), Some(fault::EACCES));
+        assert!(!dir.join("sub").exists());
+    }
+}

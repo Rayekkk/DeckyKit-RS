@@ -30,7 +30,12 @@ zip = { version = "9.9", default-features = false, features = ["deflate-flate2"]
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.30", default-features = false, features = ["dir", "fs", "process", "signal", "user"] }
 
+[features]
+# Failure injection for tests (dk::fs::fault); plugins turn it on in their dev-dependencies only.
+testing = []
+
 [dev-dependencies]
+deckykit = { path = ".", features = ["testing"] }
 # the xz decision (STANDARD, Rust): checked on FSR4's real stream in tests/xz.rs
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
 sha2 = { version = "0.11", default-features = false }

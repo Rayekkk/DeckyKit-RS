@@ -110,6 +110,7 @@ name = "deckykit"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "deckykit",
  "dk-plugin",
  "flate2",
  "http-body-util",

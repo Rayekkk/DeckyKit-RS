@@ -4,6 +4,14 @@
 
 ### ✨ Added
 
+- `testing` feature with `dk::fs::fault`: tests make dk's writes hit a full disk, an error at any step or a kill
+  that leaves the disk as it was.
+- `dk::fs::sweep_temp`: removes the temp files killed writes left in a folder, for a plugin's start.
+
+## [0.1.0] - 2026-12-14
+
+### ✨ Added
+
 - `dk` and `dk-plugin` crates, moved from DeckyKit's `shared/rust`; `dk-plugin` is DeckyReloaded's `drl-plugin`
   0.1.0-rc.1, reached as `dk::plugin`, with its file names on the device unchanged.
 - The shim `shim/main.py`.
