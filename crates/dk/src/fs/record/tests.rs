@@ -410,3 +410,48 @@ fn a_folder_shared_with_an_entry_without_the_file_does_not_keep_it() {
     );
     assert!(!g.file("dxgi.dll").exists());
 }
+
+/// A kill after the file is written and before the record's last save (the step index of that last save's start).
+fn kill_after_the_write(g: &mut Game) -> usize {
+    let open = file_open_step(g);
+    g.record.place("620", "probe", b"x").unwrap();
+    fault::record();
+    g.record.place("620", "probe", b"y").unwrap();
+    let steps = fault::steps();
+    fault::clear();
+    g.record.take_back("620", "probe").unwrap();
+    // the file's own write follows the first save: Open, Write, Sync, Rename (+ SyncFolder on Linux)
+    let file = if cfg!(unix) { 5 } else { 4 };
+    assert!(steps.len() > open + file);
+    open + file
+}
+
+#[test]
+fn a_write_after_a_killed_one_never_forgets_the_file_in_the_folder() {
+    // review of 0.2.0: a kill after the write left only `pending`, which the next write replaced and then cleared
+    for recorded_before in [false, true] {
+        for k in 0..16 {
+            let mut g = game();
+            if recorded_before {
+                g.record.place("620", "dxgi.dll", b"s0").unwrap();
+            }
+            let kill = kill_after_the_write(&mut g);
+            fault::kill_at_step(kill);
+            let _ = g.record.place("620", "dxgi.dll", b"s1");
+            fault::clear();
+            assert_eq!(std::fs::read(g.file("dxgi.dll")).unwrap(), b"s1");
+            let mut again = g.on_disk(); // the restart
+            fault::fail_at_step(k, fault::EIO);
+            let _ = again.place("620", "dxgi.dll", b"s2");
+            fault::clear();
+            let mut last = g.on_disk();
+            let at = format!("recorded before: {recorded_before}, step {k}");
+            assert_eq!(
+                last.take_back("620", "dxgi.dll").unwrap(),
+                Taken::Removed,
+                "{at}"
+            );
+            assert!(!g.file("dxgi.dll").exists(), "{at}");
+        }
+    }
+}

@@ -115,7 +115,7 @@ fn plain_name(name: &str) -> Result<(), Error> {
 
 impl Record {
     /// Open the record at `path`. `what` names it for the user ("The list of games set up"); `validate` checks the
-    /// plugin's own fields.
+    /// plugin's own fields and must accept `files` and `pending` in an entry.
     pub fn open(path: PathBuf, what: &str, validate: Option<dk_json::Validate>) -> Self {
         let mut record = Self {
             path,
@@ -298,6 +298,8 @@ impl Record {
             .iter()
             .flat_map(|other| self.hashes(other, name))
             .collect();
+        // the plugin's file now in the folder, if any: it stays recorded whatever this write does
+        let mut present = None;
         match std::fs::symlink_metadata(&target) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
@@ -329,16 +331,26 @@ impl Record {
                         format!("{name} is there already and is not the plugin's"),
                     ));
                 }
+                present = Some(there).filter(|t| known.contains(t));
             }
         }
-        // recorded before it exists: a kill from here on leaves a file the record knows
-        self.commit(|r| r.set(key, "pending", name, Some(sha.clone())))?;
+        // recorded before it exists: a kill from here on leaves a file the record knows. The file there now (also
+        // one a killed write left as `pending`) becomes `files` first, so replacing `pending` never forgets it.
+        self.commit(|r| {
+            if let Some(there) = present.clone() {
+                r.set(key, "files", name, Some(there));
+            }
+            r.set(key, "pending", name, Some(sha.clone()));
+        })?;
         let options = WriteOptions {
             no_links: Some(true),
             ..Default::default()
         };
+        // shortcut: write_atomic makes a folder removed since the check above; a flag to refuse that, if it matters
         if let Err(e) = super::write_atomic(&target, Content::Bytes(data), &options) {
-            if super::fault::may_clean() {
+            // an error after the rename (a failed cleanup) still left the new file: then it stays recorded
+            let landed = super::sha256_file(&target).is_ok_and(|t| t == sha);
+            if super::fault::may_clean() && !landed {
                 let _ = self.commit(|r| r.set(key, "pending", name, None)); // still safe if this save fails
             }
             return Err(e);
