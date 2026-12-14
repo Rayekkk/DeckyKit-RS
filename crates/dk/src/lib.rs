@@ -24,6 +24,8 @@ pub mod json;
 pub mod net;
 pub mod process;
 pub mod rpc;
+#[cfg(feature = "steam")]
+pub mod steam;
 pub mod sys;
 pub mod update;
 

@@ -33,9 +33,12 @@ nix = { version = "0.30", default-features = false, features = ["dir", "fs", "pr
 [features]
 # Failure injection for tests (dk::fs::fault); plugins turn it on in their dev-dependencies only.
 testing = []
+# Steam's files (dk::steam).
+steam = []
 
 [dev-dependencies]
-deckykit = { path = ".", features = ["testing"] }
+deckykit = { path = ".", features = ["testing", "steam"] }
+proptest = { version = "1", default-features = false, features = ["std"] }
 # the xz decision (STANDARD, Rust): checked on FSR4's real stream in tests/xz.rs
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
 sha2 = { version = "0.11", default-features = false }

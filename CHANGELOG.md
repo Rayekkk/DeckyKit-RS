@@ -7,6 +7,9 @@
 - `testing` feature with `dk::fs::fault`: tests make dk's writes hit a full disk, an error at any step or a kill
   that leaves the disk as it was.
 - `dk::fs::sweep_temp`: removes the temp files killed writes left in a folder, for a plugin's start.
+- `steam` feature with `dk::steam`: one parser for binary KeyValues (`shortcuts.vdf`, every value type) and one
+  for text KeyValues (`libraryfolders.vdf`, app manifests, escaped quotes), both with a depth limit; the libraries,
+  the installed apps and the shortcuts, skipping a damaged file. `dk::steam::fake` builds a Steam folder for tests.
 
 ## [0.1.0] - 2026-12-14
 
