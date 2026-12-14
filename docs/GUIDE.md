@@ -27,6 +27,7 @@ deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "vX.Y.Z", ver
 | `dk::fs::fault` | (`testing`) a full disk, an error or a kill at any step of dk's writes, for failure tests |
 | `dk::steam` | (`steam`) Steam's binary and text KeyValues with a depth limit, libraries, installed apps, shortcuts; `dk::steam::fake` (`testing`) builds a Steam folder for tests |
 | `dk::time` | UTC ISO dates |
+| `dk::py` | Temporary: Python's own answers for ports that must answer like their Python originals; new code does not use it |
 | `dk::json` | Strict JSON reading and writing byte for byte as Python's `json` module writes it |
 | `dk::process` | Other programs with the system's libraries and a timeout, the user's session environment |
 | `dk::net` | (`net`) HTTPS with verified TLS (webpki roots), bounded in size and time, downloads with cancel |

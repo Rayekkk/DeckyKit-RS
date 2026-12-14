@@ -24,6 +24,7 @@ pub mod json;
 #[cfg(feature = "net")]
 pub mod net;
 pub mod process;
+pub mod py;
 pub mod rpc;
 #[cfg(feature = "steam")]
 pub mod steam;
