@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### ✨ Added
 
 - `testing` feature with `dk::fs::fault`: tests make dk's writes hit a full disk, an error at any step or a kill

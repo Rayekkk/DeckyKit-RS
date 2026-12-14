@@ -1,6 +1,6 @@
 {
   "name": "@rayek/deckykit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shared panel code, build scripts and checks for my Decky Loader plugins with a backend in Rust",
   "author": "Rayek",
   "license": "BSD-3-Clause",
