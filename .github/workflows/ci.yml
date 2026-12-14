@@ -1,0 +1,74 @@
+# DeckyKit-RS's own checks, on Linux as on SteamOS: the crates (build/check-rust.sh: fmt, clippy -D warnings, every
+# test, also the root-only ones, aarch64), cargo deny, the compiled frontend equal to its source, and
+# the guarantee tests of the build scripts, the copy check and the panel code (tests/), and the comparison tools
+# (tools/compare).
+# Same rules as plugin-checks.yml: actions pinned by commit SHA, read-only token, no credentials kept, locked
+# dependencies installed without their install scripts, warnings as errors.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Crates (fmt, clippy, tests, aarch64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Rust checks
+        run: bash build/check-rust.sh .
+
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+
+  package:
+    name: npm package and build scripts (Node.js 24, Python 3.14)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.14'
+      - name: Install the pinned Rust toolchain (tests package a Rust backend)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install locked npm dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Compiled frontend equals its source
+        run: npm run check
+      - name: Node tests
+        run: node --test "tests/*.test.mjs"
+      - name: Build script and panel tests
+        run: python -W error -m unittest discover -s tests -p "test_*.py"
+      - name: Comparison tool tests (Linux only)
+        run: python -W error -m unittest discover -s tools/compare -p "test_*.py"

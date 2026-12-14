@@ -1,0 +1,190 @@
+# DeckyKit-RS guide
+
+DeckyKit-RS holds what my Decky Loader plugins with a Rust backend share. A plugin pins one tag of this repository
+in Cargo, npm and its workflows; `build/check-copies.mjs` checks that the three agree.
+
+## Using DeckyKit-RS
+
+### The dk crate
+
+Package `deckykit`, library `dk` (`crates/dk`), BSD-3-Clause.
+
+| Module | What it gives a plugin |
+|---|---|
+| `dk::rpc` | Methods with required and optional arguments (Python's `TypeError` for a wrong count), calls that wait for the plugin's start, errors that reach the panel only as refusals written for users |
+| `dk::args` | A method's arguments with their defaults |
+| `dk::fs` | Atomic writes (unique temp name, fsync, optional symlink refusal), JSON stores with `.last-good` and `.corrupt-*` copies, `realpath`, `sha256_file` |
+| `dk::json` | Strict JSON reading and writing byte for byte as Python's `json` module writes it |
+| `dk::process` | Other programs with the system's libraries and a timeout, the user's session environment |
+| `dk::net` | HTTPS with verified TLS (webpki roots), bounded in size and time, downloads with cancel |
+| `dk::update` | The plugin's own update from GitHub releases into the user's Downloads |
+| `dk::sys` | System calls without a safe interface (an amdgpu query); the only `unsafe` code |
+| `dk::plugin` | The `dk-plugin` crate, re-exported |
+
+Every error is a `dk::Error` named like the exception Python raises in the same place, so ports from Python answer
+the panel the same way.
+
+### The dk-plugin crate
+
+`crates/dk-plugin`, MIT or Apache-2.0, forked from DeckyReloaded's `drl-plugin` 0.1.0-rc.1. It runs the backend:
+`Plugin::new().method(...).run()`, events with `emit`, `restart()` (exit code 75, the shim starts it again), Decky's
+folders (`settings_dir`, `runtime_dir`, `log_dir`, `plugin_dir`, `user_home`) and logging (`info!`, `warn!`,
+`error!`). Plugins reach it as `dk::plugin` and never depend on it directly, so there is one copy of its types.
+
+It keeps the file names `drl-plugin` used on the device (`/run/drl-plugin` for the lock of a root backend, the
+shim's `drl-plugin-*` socket folders), so an update from a build with `drl-plugin` finds the old lock and cleans up.
+
+### The shim
+
+`shim/main.py` is the plugin's `main.py`, unchanged. Decky Loader imports it; it reads `plugin.json`
+(`"decky_reloaded": {"backend": {"x86_64": "bin/backend-x86_64", ...} }`), starts that program, passes the panel's
+calls and the program's events, and tells it when the plugin stops or is uninstalled. It also works around Decky's
+plugin socket spinning at EOF (SteamDeckHomebrew/decky-loader#975), so the stop and uninstall hooks run before
+Decky's SIGKILL.
+
+### The npm package
+
+`@rayek/deckykit`, installed from git at a tag. npm installs only what `package.json` `"files"` lists.
+
+| Path | What it is |
+|---|---|
+| `@rayek/deckykit/frontend/ui` | Buttons, rows, confirmation, toasts, colours and icons of the panels |
+| `@rayek/deckykit/frontend/about` | The About page with update check and download |
+| `@rayek/deckykit/frontend/result` | `Result`, `settle`, error texts and toasts for RPC answers |
+| `@rayek/deckykit/frontend/writeQueue` | Slider writes coalesced and sent in order |
+| `@rayek/deckykit/frontend/curve` | Curve editor |
+| `@rayek/deckykit/frontend/tabs` | Tabs switched with the bumpers |
+| `@rayek/deckykit/frontend/steamInternals` | Running app watcher, resume from suspend, Steam's slider track class |
+| `frontend/steam.d.ts` | Types of Steam's globals and `__PLUGIN_VERSION__`; a plugin's `tsconfig.json` includes it |
+| `build/rollup.config.js` | The rollup config of every plugin (Steam's globals, decky:// source maps, guarded `dist/` clean-up) |
+| `build/check-build.mjs` | Checks `dist/index.js` the way Steam loads it |
+| `build/package.mjs` | Builds the reproducible ZIP with npm and Rust licences, and reads it back |
+| `build/build-backend.sh` | Builds the backend for every processor `plugin.json` lists |
+| `build/check-rust.sh` | fmt, clippy, tests (also the root-only ones), aarch64 build, cargo deny |
+| `build/check-copies.mjs` | The checked copies and the one-tag rule |
+
+The panel code ships compiled (`frontend/dist`, `.js` and `.d.ts`), because a plugin's TypeScript does not compile
+sources inside `node_modules` and CI installs with `--ignore-scripts`.
+
+### Checked copies
+
+Decky, Cargo, rollup and unittest read these from the plugin's own folder, so the plugin keeps a copy of each.
+`build/check-copies.mjs` fails when one differs from the tag (line endings aside).
+
+| In DeckyKit-RS | In the plugin |
+|---|---|
+| `shim/main.py` | `main.py` |
+| `stubs/rollup.config.js` | `rollup.config.js` |
+| `rust-toolchain.toml` | `backend/rust-toolchain.toml` |
+| `.cargo/config.toml` | `backend/.cargo/config.toml` |
+| `deny.toml` | `backend/deny.toml` |
+| `testing/_harness.py` | `tests/_harness.py` |
+| `testing/rpc_contract.py` | `tests/rpc_contract.py` |
+| `testing/test_rpc_contract_rust.py` | `tests/test_rpc_contract_rust.py` |
+| `testing/frontend_harness.cjs` | `tests/frontend_harness.cjs` (when the plugin has panel tests) |
+
+### Plugin scripts
+
+```json
+"scripts": {
+  "build": "rollup -c && node node_modules/@rayek/deckykit/build/check-build.mjs && bash node_modules/@rayek/deckykit/build/build-backend.sh",
+  "typecheck": "tsc --noEmit",
+  "package": "node node_modules/@rayek/deckykit/build/package.mjs",
+  "test:backend": "python -W error -m unittest discover -s tests -p \"test_*.py\"",
+  "test:frontend": "node --test \"tests/*.test.cjs\"",
+  "test:rust": "bash node_modules/@rayek/deckykit/build/check-rust.sh",
+  "test:copies": "node node_modules/@rayek/deckykit/build/check-copies.mjs",
+  "check": "npm run typecheck && npm run test:copies && npm run test:backend && npm run test:rust && npm run test:frontend && npm run build && npm run package"
+}
+```
+
+All scripts run in the plugin's root, where npm starts them.
+
+### Checks and CI
+
+```yaml
+# .github/workflows/checks.yml
+name: Quality checks
+on: { push: {}, pull_request: {}, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  checks:
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.1.0
+
+# .github/workflows/release.yml
+name: Release
+on: { push: { tags: ["*.*.*"] } }
+permissions: { contents: read }
+jobs:
+  release:
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.1.0
+    permissions: { contents: write, id-token: write, attestations: write }
+```
+
+A called workflow gets no more permissions than its caller grants, so the release caller grants the publish job's.
+A private repository whose plan has no attestations passes `with: { attest: false }`. The release is a draft;
+I publish it after testing on hardware.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| `<file> differs from <file> of DeckyKit-RS vX.Y.Z (copy it)` | Copy that file of the plugin's tag. |
+| `<file> is missing (copy ... )` | Copy it; only `tests/frontend_harness.cjs` is optional. |
+| `@rayek/deckykit is ..., not github:Rayekkk/DeckyKit-RS#vX.Y.Z` | The npm reference must be the same tag as the package itself. |
+| `deckykit must be { git = ..., tag = ..., version = ... }` | Use the exact form from [Installation](../README.md#installation). |
+| `depend on deckykit only and use dk::plugin, not dk-plugin` | Remove `dk-plugin` from `backend/Cargo.toml` and import `dk::plugin`. |
+| `.github/workflows/...: DeckyKit-RS@..., not @vX.Y.Z` | Call the workflows at the plugin's tag. |
+| `main.py is not DeckyKit-RS's shim/main.py` (build) | Copy `shim/main.py`. |
+| `Rust crate ... ships no licence file and there is no standard text for ...` | Add the SPDX text as `build/licenses/<ID>.txt` to DeckyKit-RS. |
+| `bin/backend-<cpu> is older than backend/...` | Run `npm run build` again before packaging. |
+
+## Updates
+
+A new tag is made after CI is green and at least one plugin was built and tested against the commit. A 0.x minor
+version may break; every breaking change is listed in the [changelog](../CHANGELOG.md) with how to move.
+
+## What was tested
+
+- `build/check-rust.sh .` on Windows (clippy and tests) with the Linux tests built for musl and run in WSL, also as
+  root, the aarch64 build and cargo deny: all passed.
+- `tests/test_build.py` (44 tests of the build scripts and the panel code on a fixture plugin with the package
+  installed in its `node_modules`) on Windows, and `tests/check-copies.test.mjs`.
+- `tools/compare` unit tests in WSL; its full run is skipped until its Rust fixture backend is rebuilt here.
+- The crates are the code my six Rust plugin ports use today as copies; DeckyLS ran on a Legion Go 2 with Decky
+  Loader 3.3.1. No plugin builds from a tag yet, and the reusable workflows have not run on GitHub.
+
+## How it works
+
+Decky Loader imports `main.py` (the shim). The shim starts `bin/backend-<cpu>` and talks to it over a Unix socket
+with protocol 1 of `dk-plugin` (one JSON message per line: calls, answers, events, stop). The panel calls methods
+with `callable` from `@decky/api` as it would a Python backend; the shim forwards any name.
+
+`npm run build` bundles the panel with Steam's globals, checks the bundle, and builds static musl backends for the
+processors `plugin.json` lists. `npm run package` writes a ZIP that is byte-identical for the same files, with the
+licences of every bundled npm package and every linked Rust crate, and reads it back before publishing it.
+
+## Development
+
+```sh
+npm ci --ignore-scripts
+npm run check                      # frontend/dist equals a fresh build
+node --test "tests/*.test.mjs"
+python -W error -m unittest discover -s tests -p "test_*.py"
+bash build/check-rust.sh .         # Rust: fmt, clippy, tests, aarch64, cargo deny
+```
+
+`tools/compare` holds the comparison tools for ports from Python: `diff.py` runs a Python backend and its Rust port
+through the same steps in one sandbox (Linux, user namespaces) and `legacy-updaters.py` checks that every released
+version's updater accepts a new release ZIP.
+
+A release: change the version in `package.json` and both crates, add the CHANGELOG section, push, wait for CI, tag
+`vX.Y.Z`.
+
+## Credits
+
+- [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) and `@decky/ui`, `@decky/api`; the rollup config
+  is adapted from `@decky/rollup` 1.0.2 (BSD-3-Clause).
+- `dk-plugin` is forked from DeckyReloaded's `drl-plugin`.
+- The crates on [crates.io](https://crates.io) listed in `Cargo.lock`, among them tokio, hyper, rustls with
+  graviola, serde_json, sha2, zip and lzma-rust2.
