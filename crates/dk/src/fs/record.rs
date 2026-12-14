@@ -4,14 +4,18 @@
 //! removes them there (DeckyKit BUGHUNT B1, B2, B4, B6, B11).
 //!
 //! - The record is a JSON store ([`super::load_json`]): key (an app id) → entry `{"target_dir": ..., "files":
-//!   {name: sha256}, ...}` plus the plugin's own fields, checked by the plugin's validator. A damaged record comes back
+//!   {name: sha256}, "pending": {name: sha256}?, ...}` plus the plugin's own fields (`pending`: a write that has not
+//!   ended, so a kill in it leaves a file the record still knows), checked by the plugin's validator. A damaged record comes back
 //!   from its last-good copy; when that is impossible, [`Record::problem`] says why and nothing is ever saved over it
 //!   (every change is refused), so what the plugin put where is never forgotten.
 //! - [`Record::place`] records a file **before** it exists, then writes it atomically, never through a symlink. A
 //!   file that was there before and is not the plugin's is never overwritten; one with the same content is left
 //!   alone and not taken as the plugin's, so turning the plugin off never deletes a file the user put there.
+//! - Writing a file again checks it first: one changed since (the user, a game update) is no longer the plugin's and
+//!   is never written over. A failed or killed write leaves the old or the new file, and the record knows both.
 //! - [`Record::take_back`] removes a file only when its content is still what the plugin wrote and no other entry
-//!   uses the same folder (two Steam apps sharing one install); such a file counts as the plugin's for each of them.
+//!   that has it uses the same folder (two Steam apps sharing one install); such a file is the plugin's for each.
+//! - A missing game folder is never made again just to hold the plugin's file.
 //! - [`change`] runs a change off the event loop on a copy and keeps it only when it ends; a panic is an error.
 //!
 //! ```
@@ -76,8 +80,9 @@ pub struct Record {
     pub recovered: String,
 }
 
-fn files_of(entry: &Value) -> Option<&Map<String, Value>> {
-    entry.get("files")?.as_object()
+fn strings(map: Option<&Value>) -> bool {
+    map.and_then(Value::as_object)
+        .is_some_and(|m| m.values().all(Value::is_string))
 }
 
 /// The shape every entry has, then the plugin's own `validate`.
@@ -86,7 +91,8 @@ fn check(data: &Value, validate: Option<dk_json::Validate>) -> Result<(), String
     for (key, entry) in data.as_object().expect("checked") {
         let good = !key.is_empty()
             && entry.get("target_dir").is_some_and(Value::is_string)
-            && files_of(entry).is_some_and(|f| f.values().all(Value::is_string));
+            && strings(entry.get("files"))
+            && entry.get("pending").is_none_or(|p| strings(Some(p)));
         if !good {
             return Err(format!(
                 "entry {} is not one this plugin set up",
@@ -200,11 +206,19 @@ impl Record {
 
     /// The names of entry `key`'s files.
     pub fn files(&self, key: &str) -> Vec<String> {
-        self.entries
-            .get(key)
-            .and_then(files_of)
-            .map(|f| f.keys().cloned().collect())
-            .unwrap_or_default()
+        let mut names: Vec<String> = vec![];
+        for field in ["files", "pending"] {
+            let found = self
+                .entries
+                .get(key)
+                .and_then(|e| e.get(field)?.as_object());
+            for name in found.into_iter().flat_map(|m| m.keys()) {
+                if !names.contains(name) {
+                    names.push(name.clone());
+                }
+            }
+        }
+        names
     }
 
     /// The other entries whose folder is the same folder as `key`'s (by real path).
@@ -223,71 +237,116 @@ impl Record {
             .collect()
     }
 
-    fn set_file(&mut self, key: &str, name: &str, sha: Option<String>) {
-        let files = self
+    /// Set or clear `field` (`files`, or `pending` while a write runs) of `name` in entry `key`.
+    fn set(&mut self, key: &str, field: &str, name: &str, sha: Option<String>) {
+        let entry = self
             .entries
             .get_mut(key)
-            .and_then(|e| e.get_mut("files"))
             .and_then(Value::as_object_mut)
-            .expect("an entry with files");
+            .expect("an entry");
+        let map = entry
+            .entry(field)
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .expect("checked: a map");
         match sha {
-            Some(sha) => files.insert(name.to_owned(), json!(sha)),
-            None => files.shift_remove(name),
+            Some(sha) => map.insert(name.to_owned(), json!(sha)),
+            None => map.shift_remove(name),
         };
+        if field == "pending" && map.is_empty() {
+            entry.shift_remove("pending");
+        }
     }
 
-    fn recorded(&self, key: &str, name: &str) -> Option<String> {
-        Some(
-            self.entries
-                .get(key)
-                .and_then(files_of)?
-                .get(name)?
-                .as_str()?
-                .to_owned(),
-        )
+    /// The contents the record takes as the plugin's for `name`: what it wrote, and what a write still running (or
+    /// killed) was writing.
+    fn hashes(&self, key: &str, name: &str) -> Vec<String> {
+        ["files", "pending"]
+            .iter()
+            .filter_map(|field| self.entries.get(key)?.get(*field)?.get(name)?.as_str())
+            .map(str::to_owned)
+            .collect()
     }
 
-    /// Put `data` as `name` into entry `key`'s folder (see the module). An error leaves the record and the folder as
-    /// they were, or the file recorded but not written (which [`Record::take_back`] then finds gone).
+    /// Change the record and save it; the change is undone when the save fails, so memory and file agree.
+    fn commit(&mut self, change: impl FnOnce(&mut Self)) -> Result<(), Error> {
+        let before = self.entries.clone();
+        change(self);
+        self.save().inspect_err(|_| self.entries = before)
+    }
+
+    /// Put `data` as `name` into entry `key`'s folder (see the module). Whatever fails, the folder holds either no
+    /// file, the plugin's old one or its new one, and the record takes each of those as the plugin's.
     pub fn place(&mut self, key: &str, name: &str, data: &[u8]) -> Result<Placed, Error> {
         self.refuse_if_broken()?;
         plain_name(name)?;
         let folder = self
             .target_dir(key)
             .ok_or_else(|| Error::new("KeyError", dk_json::py_repr(key)))?;
+        if !folder.is_dir() {
+            // an uninstalled game: never make its folder again just to hold the plugin's file
+            return Err(Error::new(
+                "FileNotFoundError",
+                "the game's folder is not there",
+            ));
+        }
         let target = folder.join(name);
         let sha = super::sha256(data);
-        let ours = self.recorded(key, name);
-        if ours.is_none() {
-            // the same folder's file, put there for another entry (two apps sharing one install)
-            let shared = self
-                .sharing(key)
-                .into_iter()
-                .filter_map(|other| self.recorded(&other, name))
-                .collect::<Vec<_>>();
-            match super::sha256_file(&target) {
-                Ok(there) if shared.contains(&there) => {}
-                Ok(there) if there == sha => return Ok(Placed::AlreadyThere),
-                Ok(_) => {
+        let known = self.hashes(key, name);
+        let shared: Vec<String> = self
+            .sharing(key)
+            .iter()
+            .flat_map(|other| self.hashes(other, name))
+            .collect();
+        match std::fs::symlink_metadata(&target) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+            Ok(info) if !info.is_file() => {
+                return Err(Error::new(
+                    super::UNSAFE_PATH,
+                    format!("{name} is not a regular file"),
+                ));
+            }
+            Ok(_) => {
+                let there = super::sha256_file(&target)?;
+                if !known.contains(&there) && !shared.contains(&there) {
+                    if !known.is_empty() {
+                        // changed since the plugin wrote it (the user, a game update): no longer the plugin's
+                        self.commit(|r| {
+                            r.set(key, "files", name, None);
+                            r.set(key, "pending", name, None);
+                        })?;
+                        return Err(Error::new(
+                            NOT_OURS,
+                            format!("{name} changed since the plugin wrote it"),
+                        ));
+                    }
+                    if there == sha {
+                        return Ok(Placed::AlreadyThere);
+                    }
                     return Err(Error::new(
                         NOT_OURS,
                         format!("{name} is there already and is not the plugin's"),
                     ));
                 }
-                Err(e) if e.errno() == Some(crate::errno::ENOENT) => {}
-                Err(e) => return Err(e),
             }
         }
-        self.set_file(key, name, Some(sha));
-        if let Err(e) = self.save() {
-            self.set_file(key, name, ours);
-            return Err(e);
-        }
+        // recorded before it exists: a kill from here on leaves a file the record knows
+        self.commit(|r| r.set(key, "pending", name, Some(sha.clone())))?;
         let options = WriteOptions {
             no_links: Some(true),
             ..Default::default()
         };
-        super::write_atomic(&target, Content::Bytes(data), &options)?;
+        if let Err(e) = super::write_atomic(&target, Content::Bytes(data), &options) {
+            if super::fault::may_clean() {
+                let _ = self.commit(|r| r.set(key, "pending", name, None)); // still safe if this save fails
+            }
+            return Err(e);
+        }
+        self.commit(|r| {
+            r.set(key, "files", name, Some(sha.clone()));
+            r.set(key, "pending", name, None);
+        })?;
         Ok(Placed::Written)
     }
 
@@ -296,21 +355,23 @@ impl Record {
     pub fn take_back(&mut self, key: &str, name: &str) -> Result<Taken, Error> {
         self.refuse_if_broken()?;
         plain_name(name)?;
-        let Some(sha) = self.recorded(key, name) else {
+        let known = self.hashes(key, name);
+        if known.is_empty() {
             return Ok(Taken::NotOurs);
-        };
-        if !self.sharing(key).is_empty() {
+        }
+        if self
+            .sharing(key)
+            .iter()
+            .any(|other| !self.hashes(other, name).is_empty())
+        {
             return Ok(Taken::Shared);
         }
-        let target = self
-            .target_dir(key)
-            .expect("an entry with files")
-            .join(name);
+        let target = self.target_dir(key).expect("an entry").join(name);
         let taken = match std::fs::symlink_metadata(&target) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Taken::Gone,
             Err(e) => return Err(e.into()),
             Ok(info) if !info.is_file() => Taken::Changed, // a link or folder now: not the file written
-            Ok(_) if super::sha256_file(&target)? != sha => Taken::Changed,
+            Ok(_) if !known.contains(&super::sha256_file(&target)?) => Taken::Changed,
             Ok(_) => Taken::Removed,
         };
         if taken == Taken::Removed {
@@ -320,11 +381,10 @@ impl Record {
                 Err(e) => return Err(e.into()),
             }
         }
-        self.set_file(key, name, None);
-        if let Err(e) = self.save() {
-            self.set_file(key, name, Some(sha));
-            return Err(e);
-        }
+        self.commit(|r| {
+            r.set(key, "files", name, None);
+            r.set(key, "pending", name, None);
+        })?;
         Ok(taken)
     }
 }

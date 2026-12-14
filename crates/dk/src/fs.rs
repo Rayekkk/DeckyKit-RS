@@ -376,7 +376,11 @@ pub fn sweep_temp(folder: &Path) -> Result<Vec<String>, Error> {
         let Some((_, pid)) = temp_name(&name) else {
             continue;
         };
-        let info = entry.metadata()?; // DirEntry::metadata does not follow symlinks
+        let info = match entry.metadata() {
+            Ok(info) => info, // DirEntry::metadata does not follow symlinks
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // renamed by a live write meanwhile
+            Err(e) => return Err(e.into()),
+        };
         if !info.is_file() {
             continue;
         }
