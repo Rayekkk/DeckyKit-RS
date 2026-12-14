@@ -1,0 +1,28 @@
+[package]
+name = "dk-plugin"
+version = "0.1.0"
+description = "The runtime of a Decky Loader plugin backend in Rust, behind the Python shim main.py"
+edition.workspace = true
+# File::try_lock
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+readme = "README.md"
+# forked from DeckyReloaded's drl-plugin 0.1.0-rc.1 (f71cb08); not on crates.io
+publish = false
+
+# lower bounds: the versions it is tested with
+[dependencies]
+serde = { version = "1.0.230", default-features = false }
+serde_json = { version = "1.0.157", default-features = false, features = ["std", "preserve_order"] }
+tokio = { version = "1.54", default-features = false, features = ["rt", "macros", "net", "io-util", "sync", "signal", "time"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2.191", default-features = false }
+
+[lints]
+workspace = true
+
+# the library serves a Unix socket: Linux docs only
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]

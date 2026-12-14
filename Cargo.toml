@@ -1,0 +1,15 @@
+# DeckyKit-RS: shared code for my Decky Loader plugins with a backend in Rust. A plugin depends on one tag:
+# deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "vX.Y.Z", version = "=X.Y.Z" }
+[workspace]
+resolver = "3"
+members = ["crates/dk", "crates/dk-plugin"]
+
+[workspace.package]
+edition = "2024"
+repository = "https://github.com/Rayekkk/DeckyKit-RS"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
