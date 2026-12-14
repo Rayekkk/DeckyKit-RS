@@ -2,7 +2,7 @@
 
 //! What the Python plugins got from Python itself, where an answer or a file shows the result: `str()`, `repr()`,
 //! `==` and truthiness of JSON values, dict keys, `str.isspace`/`strip`/`splitlines`/`casefold`, text-mode lines,
-//! `math.isclose`, and `json.loads` with its own error texts ([`json`]).
+//! `math.isclose`, and `json.loads` with its own error texts ([`mod@json`]).
 //!
 //! Temporary: only for ports that must answer byte for byte like their Python originals. New code should not use it.
 //! It is removed once the last port no longer needs it (target: after stage 6 of the DeckyKit 2 plan).

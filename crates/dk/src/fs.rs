@@ -10,7 +10,7 @@
 //!   (`UnsafePath`) for writes and reads alike, through `O_NOFOLLOW` on the opened folder. A user plugin reads and
 //!   writes through a symlinked file (the link stays, its target is replaced).
 //! - Anything but a regular file is never written over or read; a read never blocks on a FIFO.
-//! - The folder is opened once and every step works relative to it; [`write_atomic_in`] uses a folder the caller
+//! - The folder is opened once and every step works relative to it; `write_atomic_in` (Linux) uses a folder the caller
 //!   opened and vetted.
 //! - A replaced file keeps its mode and owner (`mode: None`); a new file gets 0644 and the folder's owner; `owner`
 //!   sets the new file's owner whatever was there. Folders are made with the umask unless `folder_mode` is given.
@@ -106,7 +106,7 @@ pub enum Content<'a> {
     Writer(&'a mut dyn FnMut(&mut File) -> Result<(), Error>),
 }
 
-/// Gives (mode, uid, gid) for a folder [`open_directory`] makes.
+/// Gives (mode, uid, gid) for a folder `open_directory` (Linux) makes.
 pub type Create<'a> = &'a dyn Fn(&str) -> (u32, u32, u32);
 /// Vets each folder [`open_directory`] opens.
 #[cfg(unix)]
@@ -173,7 +173,7 @@ fn normalize(path: &Path) -> PathBuf {
 const MAX_LINKS: usize = 40;
 
 /// `os.path.realpath(path)` (not strict) of an absolute path: every link followed, relative to its folder, also to a
-/// file or folder that does not exist yet (that part is kept as named); a loop stops after [`MAX_LINKS`] links.
+/// file or folder that does not exist yet (that part is kept as named); a loop stops after 40 links.
 pub fn realpath(path: &Path) -> PathBuf {
     let parts = |p: &Path| -> Vec<std::ffi::OsString> {
         p.components()

@@ -8,11 +8,16 @@
 //!   panel except refusals written for users.
 //! - [`args`]: a method's arguments with their defaults, refused like Python's `TypeError`.
 //! - [`fs`]: atomic writes, JSON stores with `.last-good` and `.corrupt-*` copies (`dk_fs`).
-//! - [`json`]: strict JSON reading and writing byte for byte as Python's `json` module writes it.
+//!   [`fs::record::Record`] is the only way to put files into game folders.
+//! - [`mod@json`]: strict JSON reading and writing byte for byte as Python's `json` module writes it.
 //! - [`process`]: other programs with the system's libraries and a timeout (`dk_process`).
-//! - [`net`]: HTTPS with verified TLS, bounded in size and time (`dk_net`), and plain requests.
-//! - [`update`]: the plugin's own update from GitHub to the user's Downloads (`dk_update`).
+//! - `net` (feature `net`): HTTPS with verified TLS, bounded in size and time (`dk_net`), and plain requests.
+//! - `update` (feature `update`): the plugin's own update from GitHub to the user's Downloads (`dk_update`).
 //! - [`sys`]: system calls without a safe interface (an amdgpu query), the only `unsafe` code here.
+//! - `steam` (feature `steam`): Steam's files (KeyValues, libraries, installed apps, shortcuts).
+//! - [`time`]: UTC ISO dates.
+//! - [`py`]: temporary, Python's own answers for ports that must answer like their originals.
+//! - `fs::fault` (feature `testing`, for tests only): failures injected into dk's writes.
 //!
 //! Every error is an [`Error`] named like the exception Python raises in the same place, so a refusal and an
 //! unexpected error read the same in the panel and in the log.

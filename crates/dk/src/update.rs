@@ -196,7 +196,7 @@ pub struct Config {
     pub max_members: usize,
     /// plugin.json's flags must be exactly these (e.g. none: never root).
     pub flags: Option<Vec<String>>,
-    /// Only an asset this account uploaded (e.g. "github-actions[bot]").
+    /// Only an asset this account uploaded (e.g. `github-actions[bot]`).
     pub uploader: Option<String>,
     /// As root: the user home must belong to.
     pub uid: Option<u32>,

@@ -31,11 +31,12 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Rust checks
         run: bash build/check-rust.sh .
-      - name: Each feature of dk on its own (what a plugin builds)
+      - name: Each feature of dk on its own (what a plugin builds), clippy and rustdoc
         run: |
           for features in "" net update steam testing net,steam,testing; do
             echo "features: [$features]"
             cargo clippy -p deckykit --lib --locked -q --no-default-features ${features:+--features $features} -- -D warnings
+            RUSTDOCFLAGS="-D warnings" cargo doc -p deckykit --no-deps --locked -q --no-default-features ${features:+--features $features}
           done
 
   shim:
