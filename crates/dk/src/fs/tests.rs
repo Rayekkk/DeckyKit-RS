@@ -989,3 +989,53 @@ mod faults {
         assert!(!dir.join("sub").exists());
     }
 }
+
+mod settings {
+    use super::*;
+
+    fn defaults() -> serde_json::Map<String, Value> {
+        json!({"on": true, "name": "x", "level": 3, "list": [], "any": null})
+            .as_object()
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn saved_values_of_the_same_type_win_and_unknown_keys_go() {
+        let dir = TempDir::new();
+        let path = dir.join("settings.json");
+        write(
+            &path,
+            br#"{"on": false, "name": 5, "level": 2.5, "list": [1], "any": {"a": 1}, "old": 1}"#,
+        );
+        let loaded = load_settings(&path, &defaults());
+        assert_eq!(loaded.status, Status::Ok);
+        assert_eq!(
+            loaded.value,
+            json!({"on": false, "name": "x", "level": 2.5, "list": [1], "any": {"a": 1}})
+        );
+    }
+
+    #[test]
+    fn a_missing_or_damaged_file_gives_the_defaults() {
+        let dir = TempDir::new();
+        let path = dir.join("settings.json");
+        assert_eq!(load_settings(&path, &defaults()).status, Status::Missing);
+        write(&path, b"[1, 2]");
+        let loaded = load_settings(&path, &defaults());
+        assert_eq!(loaded.status, Status::Lost);
+        assert_eq!(loaded.value, Value::Object(defaults()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_file_gives_the_defaults_and_says_why() {
+        let dir = TempDir::new();
+        let path = dir.join("settings.json");
+        std::fs::create_dir(&path).unwrap(); // not a file
+        let loaded = load_settings(&path, &defaults());
+        assert_eq!(loaded.status, Status::Lost);
+        assert!(!loaded.detail.is_empty());
+        assert_eq!(loaded.value, Value::Object(defaults()));
+    }
+}

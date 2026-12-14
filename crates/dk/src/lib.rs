@@ -27,6 +27,7 @@ pub mod rpc;
 #[cfg(feature = "steam")]
 pub mod steam;
 pub mod sys;
+pub mod time;
 pub mod update;
 
 use std::borrow::Cow;
@@ -208,6 +209,52 @@ impl Drop for TempDir {
 /// `Result` with an [`Error`].
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// The plugin's version as Decky shows it: `DECKY_PLUGIN_VERSION` (Decky takes it from package.json, so the panel and
+/// Decky's list never disagree), else `version` in `<plugin_dir>/plugin.json`, else `built`
+/// (`env!("CARGO_PKG_VERSION")` of the plugin).
+pub fn plugin_version(plugin_dir: &std::path::Path, built: &str) -> String {
+    version_from(
+        std::env::var("DECKY_PLUGIN_VERSION").ok(),
+        plugin_dir,
+        built,
+    )
+}
+
+fn version_from(decky: Option<String>, plugin_dir: &std::path::Path, built: &str) -> String {
+    if let Some(version) = decky.filter(|v| !v.is_empty()) {
+        return version;
+    }
+    std::fs::read(plugin_dir.join("plugin.json"))
+        .ok()
+        .and_then(|d| serde_json::from_slice::<serde_json::Value>(&d).ok())
+        .and_then(|v| {
+            v.get("version")?
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| built.to_owned())
+}
+
+/// The user's home folder: `DECKY_USER_HOME` (the loader runs a root plugin with root's `HOME`), else `HOME`. Never
+/// empty or relative: an error then, so no path is ever made from the current folder.
+pub fn user_home() -> Result<std::path::PathBuf, Error> {
+    home_from(["DECKY_USER_HOME", "HOME"].map(std::env::var_os))
+}
+
+fn home_from(vars: [Option<std::ffi::OsString>; 2]) -> Result<std::path::PathBuf, Error> {
+    vars.into_iter()
+        .flatten()
+        .map(std::path::PathBuf::from)
+        .find(|p| p.is_absolute())
+        .ok_or_else(|| {
+            Error::new(
+                "EnvironmentError",
+                "the user's home folder is not known (DECKY_USER_HOME, HOME)",
+            )
+        })
+}
+
 /// Work off the event loop's thread (file work on a slow card must not stall the plugin's other calls); a panic in
 /// it is a `PanicException`.
 pub async fn blocking<T: Send + 'static>(
@@ -220,6 +267,49 @@ pub async fn blocking<T: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_home_folder_is_never_empty_or_relative() {
+        use std::ffi::OsString;
+        let abs = if cfg!(windows) {
+            "C:\\home"
+        } else {
+            "/home/deck"
+        };
+        let some = |v: &str| Some(OsString::from(v));
+        assert_eq!(
+            super::home_from([some(abs), some("/root")]).unwrap(),
+            std::path::PathBuf::from(abs)
+        );
+        assert_eq!(
+            super::home_from([some(""), some(abs)]).unwrap(),
+            std::path::PathBuf::from(abs)
+        );
+        assert_eq!(
+            super::home_from([None, some("relative")])
+                .unwrap_err()
+                .name(),
+            "EnvironmentError"
+        );
+        assert!(super::home_from([None, None]).is_err());
+    }
+
+    #[test]
+    fn the_version_comes_from_decky_then_plugin_json_then_the_build() {
+        let dir = crate::TempDir::new();
+        assert_eq!(
+            super::version_from(Some("2.0.0".into()), &dir.0, "1.0.0"),
+            "2.0.0"
+        );
+        assert_eq!(
+            super::version_from(Some(String::new()), &dir.0, "1.0.0"),
+            "1.0.0"
+        );
+        std::fs::write(dir.join("plugin.json"), br#"{"version": "1.5.0"}"#).unwrap();
+        assert_eq!(super::version_from(None, &dir.0, "1.0.0"), "1.5.0");
+        std::fs::write(dir.join("plugin.json"), br#"{"version": ""}"#).unwrap();
+        assert_eq!(super::version_from(None, &dir.0, "1.0.0"), "1.0.0");
+    }
+
     use super::*;
 
     #[test]

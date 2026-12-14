@@ -13,6 +13,9 @@
   them there. A file is recorded before it is written; a user's file is never overwritten or deleted; a changed file
   is kept; a folder shared by two apps keeps its files until the last one; a damaged record refuses every change.
 - `dk::fs::sha256` for bytes and `dk::blocking` (work off the event loop, a panic as `PanicException`).
+- `dk::fs::load_settings`: settings merged over their defaults, value by value of the same type.
+- `dk::plugin_version` (Decky's, then plugin.json's, then the build's), `dk::user_home` (never empty or relative)
+  and `dk::time` (UTC ISO dates).
 - `steam` feature with `dk::steam`: one parser for binary KeyValues (`shortcuts.vdf`, every value type) and one
   for text KeyValues (`libraryfolders.vdf`, app manifests, escaped quotes), both with a depth limit; the libraries,
   the installed apps and the shortcuts, skipping a damaged file. `dk::steam::fake` builds a Steam folder for tests.

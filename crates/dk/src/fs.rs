@@ -1130,6 +1130,39 @@ fn keep_damaged(path: &Path, raw: &[u8], no_links: Option<bool>) -> Result<Strin
     Ok(basename(&aside))
 }
 
+/// Settings: [`load_json`] of `path` merged over `defaults`. Only keys of `defaults` are kept, each from the file
+/// when it has the same JSON type (number, text, bool, list, object), else its default; `null` defaults take
+/// anything. A damaged file is recovered as by [`load_json`]; an unreadable one gives the defaults with
+/// [`Status::Lost`] and the error in `detail` (log it; the next save replaces the file). Migrations stay in the plugin.
+pub fn load_settings(path: &Path, defaults: &serde_json::Map<String, Value>) -> Loaded {
+    let validate = |v: &Value| json::require_object(v);
+    let options = Json {
+        validate: Some(&validate),
+        ..Default::default()
+    };
+    let (saved, status, detail, kept) =
+        match load_json(path, Value::Object(serde_json::Map::new()), &options) {
+            Ok(loaded) => (loaded.value, loaded.status, loaded.detail, loaded.kept),
+            Err(e) => (Value::Null, Status::Lost, e.shown(), String::new()),
+        };
+    let same = |a: &Value, b: &Value| {
+        std::mem::discriminant(a) == std::mem::discriminant(b) || b.is_null()
+    };
+    let value = defaults
+        .iter()
+        .map(|(k, default)| {
+            let value = saved.get(k).filter(|v| same(v, default)).unwrap_or(default);
+            (k.clone(), value.clone())
+        })
+        .collect();
+    Loaded {
+        value: Value::Object(value),
+        status,
+        detail,
+        kept,
+    }
+}
+
 /// `load_json(...).value`: the file, its last-good copy, or `default`.
 pub fn read_json(path: &Path, default: Value, options: &Json) -> Result<Value, Error> {
     Ok(load_json(path, default, options)?.value)
