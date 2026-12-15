@@ -87,6 +87,8 @@ class ShimContract(unittest.TestCase):
             wrapper = self.plugin().start()
             call = lambda method, *args: asyncio.wait_for(wrapper.execute_method(method, *args), CALL)
             self.assertEqual(await call("echo", 1, "zażółć", {"a": [None]}), [1, "zażółć", {"a": [None]}])
+            large = "ż" * 1_000_000  # one line of the socket each way: a panel with thousands of games
+            self.assertEqual(await call("echo", large), [large])
             with self.assertRaisesRegex(Exception, "it failed"):
                 await call("fail")
             with self.assertRaisesRegex(Exception, "has no attribute 'missing'"):

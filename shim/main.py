@@ -110,7 +110,8 @@ class Plugin:
             if process.returncode is not None:
                 return None
             try:
-                reader, self._writer = await asyncio.open_unix_connection(self._socket)
+                # an answer is one line, and a long game list is more than the default 64 KiB a line may have
+                reader, self._writer = await asyncio.open_unix_connection(self._socket, limit=2**26)
                 self._ready.set()
                 return reader
             except (FileNotFoundError, ConnectionRefusedError):

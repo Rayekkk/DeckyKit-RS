@@ -1,6 +1,6 @@
 [package]
 name = "dk-plugin"
-version = "0.2.0"
+version = "0.2.1"
 description = "The runtime of a Decky Loader plugin backend in Rust, behind the Python shim main.py"
 edition.workspace = true
 # File::try_lock
