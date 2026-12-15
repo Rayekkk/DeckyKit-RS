@@ -95,6 +95,7 @@ jobs:
       - name: Its own checks, all but the tag rule (it has no tag here)
         run: |
           cd "$RUNNER_TEMP/DeckyProbe"
+          unset GITHUB_REF_TYPE GITHUB_REF_NAME GITHUB_REF  # a tag of this repository is not the plugin's
           for script in typecheck test:backend test:rust build package; do npm run "$script"; done
 
   deny:
