@@ -1,4 +1,6 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+// Forked from DeckyReloaded's drl-plugin, Copyright (c) 2026 DeckyReloaded contributors, MIT OR Apache-2.0.
 //! tools/compare's own test: the port to Rust of `tools/compare/diff-fixture/python/main.py`, answering alike but for
 //! `differs`. From DeckyReloaded's tests/compat (d8f8c36), now on dk-plugin.
 

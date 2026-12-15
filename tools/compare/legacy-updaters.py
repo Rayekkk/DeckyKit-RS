@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 """Would every released version of a plugin take this release ZIP from its own updater? (the release gate for ports from Python)
 
     python3 legacy-updaters.py <plugin repo> <release ZIP> [--tags 1.0.0,1.1.0]

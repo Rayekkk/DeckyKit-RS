@@ -1,0 +1,13 @@
+@TITLE@
+Copyright (c) 2026 Rayek
+
+@TITLE@ is licensed under the GNU General Public License, version 3 or (at your option) any later version, see LICENSE,
+with the additional terms in ADDITIONAL-TERMS.md.
+
+The source of every release, including that of the programs in bin/, is at its tag in
+https://github.com/Rayekkk/@REPO@. It is built with DeckyKit-RS (https://github.com/Rayekkk/DeckyKit-RS), under the same
+license, at the tag backend/Cargo.toml names. main.py is DeckyKit-RS's shim, a modified version of DeckyReloaded's
+(Copyright (c) 2026 DeckyReloaded contributors, MIT OR Apache-2.0).
+
+The release ZIP has the licenses of third-party code in third_party/: decky-api (the license and source of @decky/api,
+which is compiled into dist/index.js) and rust (the Rust crates, the Rust standard library and musl in bin/).

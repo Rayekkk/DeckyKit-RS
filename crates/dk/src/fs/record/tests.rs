@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //! dk::fs::Record against the bugs of the Python originals it replaces (BUGHUNT B1, B2, B4, B6, B11).
 
 use std::cell::RefCell;

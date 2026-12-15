@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! JSON as the Python plugins read and write it, so a file stays the same when a plugin moves to Rust and back.
 //!

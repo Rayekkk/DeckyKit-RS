@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 """One side of diff.py, run inside its sandbox: a backend in Python as Decky Loader runs it, or one in Rust as the
 loader speaks to it (dk-plugin, protocol 1). Writes the answers and events as JSON.
 

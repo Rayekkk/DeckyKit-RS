@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 #
 # Builds the Rust backend (backend/, package "backend") for every processor plugin.json lists in
 # "decky_reloaded.backend" and puts each at the path given there (bin/backend-<cpu>), checked to be an ELF program

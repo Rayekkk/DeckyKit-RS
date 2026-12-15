@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //
 // Checks the generated dist/index.js the way Steam's CEF will load it. Sources: DeckyLS/FSR4Injector/DeckyReshade
 // (parse, externals, globals, export, source map), LegionGo2Companion/Ayaneo3Companion (no unreplaced

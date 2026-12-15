@@ -1,9 +1,9 @@
 {
   "name": "@rayek/deckykit",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Shared panel code, build scripts and checks for my Decky Loader plugins with a backend in Rust",
   "author": "Rayek",
-  "license": "BSD-3-Clause",
+  "license": "GPL-3.0-or-later",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Rayekkk/DeckyKit-RS.git"
@@ -19,7 +19,9 @@
     "rust-toolchain.toml",
     ".cargo/config.toml",
     "deny.toml",
-    "LICENSE"
+    "LICENSE",
+    "ADDITIONAL-TERMS.md",
+    "NOTICE"
   ],
   "exports": {
     "./frontend/*": {

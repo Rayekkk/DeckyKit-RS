@@ -21,7 +21,7 @@ const logLines = () => settle(getLog()).then(r => r.lines ?? []);
 // The shared UI files are part of the build (tests/ui.test.cjs tests them); the updater takes D2-wrapped answers.
 const updates = new UpdateController({ check: callable<[], Result<UpdateCheck>>("updates_check"),
   download: callable<[string], Result<UpdateDownload>>("updates_download") }, "dkfixture");
-const About: FC = () => <AboutPage name="DkFixture" version="1.2.3" description="A test plugin." license="BSD-3-Clause"
+const About: FC = () => <AboutPage name="DkFixture" version="1.2.3" description="A test plugin." license="GPL-3.0-or-later"
   updates={updates}><CurveGraph<number> disabled={false} label="Curve." hint={() => "Press A"} press={() => false}>
     {({ layout }) => <rect width={layout.width} height={layout.height} />}</CurveGraph></AboutPage>;
 Object.assign(globalThis, { dkAbout: About, dkNotify: notify, dkTabs: BumperTabs });

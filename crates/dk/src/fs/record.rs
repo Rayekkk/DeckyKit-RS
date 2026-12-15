@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! The record of the files a plugin put into folders it does not own (game folders), and the only way it writes or
 //! removes them there (DeckyKit BUGHUNT B1, B2, B4, B6, B11).

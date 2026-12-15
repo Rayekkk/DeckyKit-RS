@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 #
 # Every Rust check of a backend, the same in CI and on my PC: format, clippy -D warnings (Linux, and Windows
 # when run there), the tests, the aarch64 build when plugin.json declares an aarch64 backend, cargo deny.

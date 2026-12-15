@@ -3,7 +3,7 @@
 # DeckyKit-RS
 
 [![Last commit](https://img.shields.io/github/last-commit/Rayekkk/DeckyKit-RS?label=last%20commit&style=flat-square&logoColor=white&logo=git&color=0969DA)](https://github.com/Rayekkk/DeckyKit-RS/commits/main)
-[![License](https://img.shields.io/badge/license-BSD--3--Clause-9A6700?style=flat-square&logoColor=white&logo=opensourceinitiative)](LICENSE)<br>
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-9A6700?style=flat-square&logoColor=white&logo=opensourceinitiative)](LICENSE)<br>
 [![Decky Loader 3.3.1 or newer](https://img.shields.io/badge/Decky_Loader-3.3.1%2B-0E7490?style=flat-square&logoColor=white&logo=steam)](#requirements)
 
 **Shared code for my Decky Loader plugins whose backend is written in Rust.** A plugin depends on one tagged version
@@ -48,16 +48,16 @@ A plugin adds DeckyKit-RS in three places, all at the same tag:
 
    ```toml
    [dependencies]
-   deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.2.1", version = "=0.2.1", features = ["update"] }
+   deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.3.0", version = "=0.3.0", features = ["update"] }
    ```
 
 2. `package.json`, then `npm install`:
 
    ```json
-   "devDependencies": { "@rayek/deckykit": "github:Rayekkk/DeckyKit-RS#v0.2.1" }
+   "devDependencies": { "@rayek/deckykit": "github:Rayekkk/DeckyKit-RS#v0.3.0" }
    ```
 
-3. `.github/workflows/checks.yml` and `release.yml` call `plugin-checks.yml` and `plugin-release.yml` at `@v0.2.1`
+3. `.github/workflows/checks.yml` and `release.yml` call `plugin-checks.yml` and `plugin-release.yml` at `@v0.3.0`
    (callers in [Checks and CI](docs/GUIDE.md#checks-and-ci)).
 
 Then copy the files a plugin must keep in its own folder (listed in [Checked copies](docs/GUIDE.md#checked-copies)).
@@ -100,4 +100,4 @@ Most of this code was written by AI. What I tested, and what I haven't, is liste
 
 ## About this project
 
-Released under the [BSD 3-Clause](LICENSE) license; `dk-plugin` is MIT or Apache-2.0. Thanks to the [people and projects](docs/GUIDE.md#credits) it builds on. Not affiliated with Valve or the Decky Loader project.
+Released under [GPL-3.0-or-later](LICENSE) with [additional terms](ADDITIONAL-TERMS.md), so a plugin that uses it is distributed under the GPL too. Code of others in it is listed in [NOTICE](NOTICE); versions up to 0.2.1 are BSD 3-Clause. Thanks to the [people and projects](docs/GUIDE.md#credits) it builds on. Not affiliated with Valve or the Decky Loader project.

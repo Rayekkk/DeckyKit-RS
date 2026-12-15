@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+#
 # The shim's contract with Decky Loader itself: shim/main.py and dk-plugin's example backend run under Decky's own
 # PluginWrapper, as on SteamOS, from Decky's source at the version the plugins support (3.3.1).
 #

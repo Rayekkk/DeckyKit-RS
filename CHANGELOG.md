@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0] - 2026-12-15
+
+### 🔧 Changed
+
+- **Breaking:** the license is GPL-3.0-or-later instead of BSD 3-Clause (and MIT or Apache-2.0 for `dk-plugin`), with
+  the additional terms in `ADDITIONAL-TERMS.md`: modified versions are marked as such, and combining with the Steam
+  client and Decky Loader is allowed. A plugin that moves to this version has to change its own license to
+  GPL-3.0-or-later: `LICENSE`, `ADDITIONAL-TERMS.md`, `NOTICE`, `license` in `package.json` and `backend/Cargo.toml`,
+  the headers of its source files and its About page. 0.2.1 and older stay under their licenses.
+- `package.mjs` ships the `NOTICE` and `ADDITIONAL-TERMS` files of bundled npm packages and linked crates, and refuses
+  to build while the plugin's own are missing from `decky.files`.
+- `deny.toml` allows `GPL-3.0-or-later` and no longer `GPL-2.0-only`, which cannot be combined with it.
+
 ## [0.2.1] - 2026-12-15
 
 ### ✨ Added

@@ -1,4 +1,5 @@
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 """Guarantee tests of the build scripts and the shared panel code of the npm package (build/rollup.config.js,
 check-build.mjs, package.mjs, frontend/ as compiled, testing/frontend_harness.cjs), run on the fixture plugin in
 tests/fixture with the package installed in its node_modules the way npm installs it from git.
@@ -24,7 +25,7 @@ PACKAGE = "node_modules/@rayek/deckykit"
 CHECK_BUILD = f"{PACKAGE}/build/check-build.mjs"
 PACKAGE_MJS = f"{PACKAGE}/build/package.mjs"
 # what npm installs from git: package.json "files"
-INSTALLED = ["package.json", "LICENSE", "build", "frontend/dist", "frontend/steam.d.ts", "shim", "stubs", "testing"]
+INSTALLED = ["package.json", "LICENSE", "ADDITIONAL-TERMS.md", "NOTICE", "build", "frontend/dist", "frontend/steam.d.ts", "shim", "stubs", "testing"]
 NODE = shutil.which("node")
 COPIES = {"testing/frontend_harness.cjs": "tests/frontend_harness.cjs"}
 
@@ -87,7 +88,7 @@ class Fixture:
         api_version = load(os.path.join(api, "package.json"))["version"]
         self.write("package-lock.json", json.dumps({
             "name": "dk-fixture", "version": "1.2.3", "lockfileVersion": 3,
-            "packages": {"": {"name": "dk-fixture", "version": "1.2.3", "license": "BSD-3-Clause"},
+            "packages": {"": {"name": "dk-fixture", "version": "1.2.3", "license": "GPL-3.0-or-later"},
                          "node_modules/@decky/api": {"version": api_version}}}))
 
     def path(self, *parts):
@@ -437,6 +438,12 @@ class PackageTest(unittest.TestCase):
         with open(self.f.zip(), "rb") as z:
             self.assertEqual(z.read(), first)
 
+    def test_a_licence_file_left_out_of_decky_files_fails_the_build(self):
+        for name in ("ADDITIONAL-TERMS.md", "NOTICE"):
+            self.f.write(name, "terms\n")
+            self.refused(f"{name} is not packaged")
+            os.remove(self.f.path(name))
+
     def test_zip_does_not_depend_on_the_order_files_were_created_in(self):
         self.f.package()
         with open(self.f.zip(), "rb") as z:
@@ -726,7 +733,7 @@ class RustBackendPackageTest(unittest.TestCase):
         manifest["decky_reloaded"] = {"backend": {"x86_64": "bin/backend-x86_64"}, "protocol": 1}
         self.f.write("plugin.json", json.dumps(manifest))
         crate = lambda name, extra="": f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n{extra}'
-        self.f.write("backend/Cargo.toml", crate("backend", 'license = "BSD-3-Clause"\n') + (
+        self.f.write("backend/Cargo.toml", crate("backend", 'license = "GPL-3.0-or-later"\n') + (
             '\n[workspace]\nmembers = [".", "member", "own"]\n\n[dependencies]\nmember = { path = "member" }\n'
             'own = { path = "own" }\n'
             'dep-a = { path = "../vendor/dep-a" }\nopt = { path = "../vendor/opt", optional = true }\n\n'
@@ -737,7 +744,7 @@ class RustBackendPackageTest(unittest.TestCase):
         self.f.write("backend/member/Cargo.toml", crate("member", 'license = "MIT OR Apache-2.0"\n'))
         self.f.write("backend/member/LICENSE-MIT", "the member's MIT text\n")
         self.f.write("backend/member/src/lib.rs", "")
-        self.f.write("backend/own/Cargo.toml", crate("own", 'license = "BSD-3-Clause"\n'))
+        self.f.write("backend/own/Cargo.toml", crate("own", 'license = "GPL-3.0-or-later"\n'))
         self.f.write("backend/own/LICENSE", "the plugin's own crate\n")
         self.f.write("backend/own/src/lib.rs", "")
         with open(os.path.join(KIT, "deny.toml"), encoding="utf-8") as f:
@@ -746,6 +753,7 @@ class RustBackendPackageTest(unittest.TestCase):
                      'repository = "https://example.com/dep-a"\n\n[dependencies]\ndep-b = { path = "../dep-b" }\n'))
         self.f.write("vendor/dep-a/LICENSE-MIT", "dep-a MIT text\r\nsecond line\r\n")
         self.f.write("vendor/dep-a/NOTICE", "dep-a notice\n")
+        self.f.write("vendor/dep-a/ADDITIONAL-TERMS.md", "dep-a terms\n")
         self.f.write("vendor/dep-a/README.md", "not a licence\n")
         self.f.write("vendor/dep-b/Cargo.toml", crate("dep-b", 'license = "ISC"\n'))
         for name in ("opt", "dev-only", "build-only"):
@@ -767,7 +775,7 @@ class RustBackendPackageTest(unittest.TestCase):
         with zipfile.ZipFile(self.f.zip()) as z:
             text = z.read("DkFixture/third_party/rust/THIRD-PARTY-LICENSES.txt").decode("utf-8")
         self.assertIn("dep-a 0.1.0\nLicense: MIT OR Apache-2.0\nRepository: https://example.com/dep-a\n\n"
-                      "--- LICENSE-MIT ---\ndep-a MIT text\nsecond line\n\n--- NOTICE ---\ndep-a notice\n", text)
+                      "--- ADDITIONAL-TERMS.md ---\ndep-a terms\n\n--- LICENSE-MIT ---\ndep-a MIT text\nsecond line\n\n--- NOTICE ---\ndep-a notice\n", text)
         self.assertIn("dep-b 0.1.0\nLicense: ISC\nRepository: (none given)\n\nNo licence file in this crate", text)
         self.assertIn("whose standard text follows.\n\n--- ISC (standard text) ---\nISC License\n", text)
         self.assertNotIn("not a licence", text)

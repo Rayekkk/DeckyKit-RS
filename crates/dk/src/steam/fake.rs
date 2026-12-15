@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! A Steam folder for tests (feature `testing`): libraries, app manifests and shortcuts written the way Steam
 //! writes them, plus the encoders the parsers' round-trip tests use.

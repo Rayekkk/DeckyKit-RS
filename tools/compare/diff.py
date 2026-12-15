@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 """Differential test: a plugin's backend in Python and its port to Rust get the same steps in the same sandbox, and must
 answer, send events, write files and run programs alike (dk-plugin).
 

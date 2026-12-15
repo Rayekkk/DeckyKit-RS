@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! The plugin's own update (`dk_update.py`): GitHub's latest release, checked, and its ZIP saved to the user's
 //! Downloads folder. Nothing is installed or run here: the panel hands the saved ZIP to Decky's installer.

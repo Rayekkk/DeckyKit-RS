@@ -29,4 +29,6 @@ Rust 1.89 or later.
 
 ## License
 
-MIT or Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
+[GPL-3.0-or-later](LICENSE) with [additional terms](ADDITIONAL-TERMS.md). It is a modified version of DeckyReloaded's
+`drl-plugin` 0.1.0-rc.1, Copyright (c) 2026 DeckyReloaded contributors, which is MIT or Apache-2.0, at your option
+([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).

@@ -1,11 +1,11 @@
 [package]
 name = "dk-plugin"
-version = "0.2.1"
+version = "0.3.0"
 description = "The runtime of a Decky Loader plugin backend in Rust, behind the Python shim main.py"
 edition.workspace = true
 # File::try_lock
 rust-version = "1.89"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-or-later"
 repository.workspace = true
 readme = "README.md"
 # forked from DeckyReloaded's drl-plugin 0.1.0-rc.1 (f71cb08); not on crates.io

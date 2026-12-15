@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //! The plugin's backend: one setting, `on`, kept in settings.json with dk::fs (atomic writes, a last-good copy).
 //! The panel (src/index.tsx) calls these methods with `callable` from @decky/api.
 

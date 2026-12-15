@@ -7,7 +7,7 @@
   },
   "description": "@DESCRIPTION@",
   "author": "Rayek",
-  "license": "BSD-3-Clause",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "build": "rollup -c && node node_modules/@rayek/deckykit/build/check-build.mjs && bash node_modules/@rayek/deckykit/build/build-backend.sh",
@@ -33,7 +33,7 @@
     "typescript": "^6.0.3"
   },
   "decky": {
-    "files": ["main.py", "plugin.json", "package.json", "CHANGELOG.md", "LICENSE", "dist", "bin"],
+    "files": ["main.py", "plugin.json", "package.json", "CHANGELOG.md", "LICENSE", "ADDITIONAL-TERMS.md", "NOTICE", "dist", "bin"],
     "python": ["3.14"]
   }
 }

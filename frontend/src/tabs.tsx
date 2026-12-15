@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //
 // Switching between sibling pages with L1/R1, under a bar naming the current page and its neighbours (docs/UI.md §2).
 // Guarantees: L1/R1 open the previous/next page and wrap around; a button a control already used (a curve being

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //
 // Steam client globals the plugins use, typed instead of `any`. Sources: DeckyLS (appStore, URL),
 // FSR4Injector/DeckyReshade (Apps, GameSessions, store_category), LegionGo2Companion/Ayaneo3Companion (resume from

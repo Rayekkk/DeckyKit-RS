@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //! The xz decision of stage 2f (STANDARD, Rust): lzma-rust2 (pure Rust, Apache-2.0) reads DeckyLS's `.tar.xz` and
 //! FSR4Injector's raw LZMA2 stream with the x86 BCJ filter, which lzma-rs lacks. The crate joins dk when the first
 //! plugin needs it (2f-1); until then it is only a dev-dependency here.

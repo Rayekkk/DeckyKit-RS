@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //! The guarantees of dk::fs, ported from shared/tests/test_dk_fs.py (same names where a test is the same).
 
 use std::cell::Cell;

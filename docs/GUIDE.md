@@ -18,7 +18,7 @@ x86_64 and aarch64 and passes `npm run check`. Add `README.md`, `docs/logo.webp`
 
 ### The dk crate
 
-Package `deckykit`, library `dk` (`crates/dk`), BSD-3-Clause. Features (none by default): `net`, `update` (with
+Package `deckykit`, library `dk` (`crates/dk`), GPL-3.0-or-later. Features (none by default): `net`, `update` (with
 `net`), `steam`, and `testing` for a plugin's `dev-dependencies` only:
 
 ```toml
@@ -54,7 +54,7 @@ the panel the same way.
 
 ### The dk-plugin crate
 
-`crates/dk-plugin`, MIT or Apache-2.0, forked from DeckyReloaded's `drl-plugin` 0.1.0-rc.1. It runs the backend:
+`crates/dk-plugin`, GPL-3.0-or-later, forked from DeckyReloaded's `drl-plugin` 0.1.0-rc.1. It runs the backend:
 `Plugin::new().method(...).run()`, events with `emit`, `restart()` (exit code 75, the shim starts it again), Decky's
 folders (`settings_dir`, `runtime_dir`, `log_dir`, `plugin_dir`, `user_home`) and logging (`info!`, `warn!`,
 `error!`). Plugins reach it as `dk::plugin` and never depend on it directly, so there is one copy of its types.
@@ -137,7 +137,7 @@ on: { push: {}, pull_request: {}, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   checks:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.2.1
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.3.0
 
 # .github/workflows/release.yml
 name: Release
@@ -145,7 +145,7 @@ on: { push: { tags: ["*.*.*"] } }
 permissions: { contents: read }
 jobs:
   release:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.2.1
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.3.0
     permissions: { contents: write, id-token: write, attestations: write }
 ```
 
@@ -222,6 +222,6 @@ A release: change the version in `package.json` and both crates, add the CHANGEL
 
 - [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) and `@decky/ui`, `@decky/api`; the rollup config
   is adapted from `@decky/rollup` 1.0.2 (BSD-3-Clause).
-- `dk-plugin` is forked from DeckyReloaded's `drl-plugin`.
+- `dk-plugin` and the shim are forked from DeckyReloaded's `drl-plugin` (MIT or Apache-2.0).
 - The crates on [crates.io](https://crates.io) listed in `Cargo.lock`, among them tokio, hyper, rustls with
   graviola, serde_json, sha2, zip and lzma-rust2.

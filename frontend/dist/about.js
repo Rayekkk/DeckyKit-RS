@@ -1,5 +1,6 @@
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //
 // Sources: DeckyEQ src/updates.tsx (UpdateController per plugin instance with dispose, the
 // reason a newer release has no ZIP, ~/ paths, a failed re-check drops the old offer), LegionGo2Companion

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //
 // Sources: DeckyLS (Result<T>, settle), LegionGo2Companion/Ayaneo3Companion src/shared.tsx (errorText with a
 // fallback for anything without a message, toasts that can never throw), DeckyEQ src/types.ts (Result shape with a

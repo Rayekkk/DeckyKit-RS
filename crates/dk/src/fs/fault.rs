@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! Failures a test makes [`super`]'s writes run into: a full disk, an error at any step, or a kill that leaves
 //! everything as it was at that moment (no cleanup). Only with the `testing` feature (and in dk's own tests);

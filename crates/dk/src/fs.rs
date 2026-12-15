@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! Files that must never be left half-written, read without trusting what is on disk: `dk_fs.py`, guarantee for
 //! guarantee and with the same texts.

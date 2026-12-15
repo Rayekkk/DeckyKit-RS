@@ -1,4 +1,6 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+// Forked from DeckyReloaded's drl-plugin, Copyright (c) 2026 DeckyReloaded contributors, MIT OR Apache-2.0.
 //! The backend tests/test_shim_contract.py runs under Decky Loader itself: one of each thing the shim must carry.
 //! Every step leaves a line in `steps.txt` in the plugin's runtime folder, so the test sees what ran and in what
 //! environment.

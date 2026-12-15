@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! A method's arguments as Python binds them to `async def name(self, a, b=1)`: the panel's values by position,
 //! defaults for the ones it leaves out, and a `TypeError` with Python's own text for too few or too many.

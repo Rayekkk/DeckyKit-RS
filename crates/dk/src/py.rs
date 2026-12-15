@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! What the Python plugins got from Python itself, where an answer or a file shows the result: `str()`, `repr()`,
 //! `==` and truthiness of JSON values, dict keys, `str.isspace`/`strip`/`splitlines`/`casefold`, text-mode lines,

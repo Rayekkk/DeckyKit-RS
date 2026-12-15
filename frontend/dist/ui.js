@@ -1,5 +1,6 @@
 import { jsx as _jsx, Fragment as _Fragment, jsxs as _jsxs } from "react/jsx-runtime";
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //
 // Sources: LegionGo2Companion src/shared.tsx (infoRow, detailsRows with the repair actions above the facts,
 // statusPlaceholder with a spinner, confirmAction), LegionGo2Companion src/index.tsx and Ayaneo3Companion src/ui.tsx

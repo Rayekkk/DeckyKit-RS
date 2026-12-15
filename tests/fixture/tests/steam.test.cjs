@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Guarantee tests of steamInternals.ts (its header), run by shared/tests/test_build.py.
 const test = require('node:test');
 const assert = require('node:assert/strict');

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+//
 // The panel: one toggle, kept by the Rust backend (backend/src/main.rs).
 import { callable, definePlugin } from "@decky/api";
 import { PanelSection, PanelSectionRow, ToggleField, staticClasses } from "@decky/ui";

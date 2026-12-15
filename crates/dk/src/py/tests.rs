@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //! dk::py: the ports' own tests, values checked against `python3.14`, and generated inputs (proptest).
 
 use proptest::prelude::*;

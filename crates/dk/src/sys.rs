@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! System calls the standard library has no safe interface for. This is the only `unsafe` code of DeckyKit's Rust
 //! (2f design, question 6): one reviewed block per call, each with a test, and a safe function around it.

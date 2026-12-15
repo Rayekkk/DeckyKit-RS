@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //! dk::steam: real-looking files, damaged ones (DeckyKit BUGHUNT B3, B7, B8) and generated ones (proptest).
 
 use proptest::prelude::*;

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //
 // A new plugin from template/: node tools/new-plugin.mjs <folder> <title> <description> [--local]
 // <folder> must not exist; its last part is the repository's name (DeckyFoo), <title> is the name Decky shows.
@@ -51,6 +52,7 @@ for (const entry of readdirSync(template, { recursive: true, withFileTypes: true
 }
 for (const [source, [target, required]] of Object.entries(COPIES)) if (required) files.set(target, shared(source));
 files.set("LICENSE", shared("LICENSE"));
+files.set("ADDITIONAL-TERMS.md", shared("ADDITIONAL-TERMS.md").replaceAll("DeckyKit-RS", title));
 // the versions DeckyKit-RS is tested with; npm and cargo below change only what differs
 files.set("package-lock.json", shared("package-lock.json"));
 files.set("backend/Cargo.lock", shared("Cargo.lock"));

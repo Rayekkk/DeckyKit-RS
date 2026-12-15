@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // tools/new-plugin.mjs refuses bad names before it writes anything; CI's template job runs a whole plugin.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

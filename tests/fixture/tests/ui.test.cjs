@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Guarantee tests of ui.tsx, about.tsx, curve.tsx and tabs.tsx (one test or more per guarantee in their headers), run by
 // shared/tests/test_build.py. The DOM side (real focus, pointer events in a browser) is covered by DeckyEQ's
 // vitest suite (tests/App.test.tsx, editor.test.tsx, about.test.tsx), which runs these same files.
@@ -457,13 +458,13 @@ test('AboutPage: info first, then the plugin\'s own sections, Updates last', () 
   const t = setup();
   const controller = new t.x.UpdateController({ check: async () => available, download: async () => ({ ok: false }) });
   const tree = t.show('AboutPage', { name: 'Legion Go 2 Companion', version: '1.2.0', description: 'All-in-one hardware controls.',
-    license: 'BSD-3-Clause', notes: 'Vibration portions also retain their MIT notice.', credits: [['PipeWire', 'Audio.']],
+    license: 'GPL-3.0-or-later', notes: 'Vibration portions also retain their MIT notice.', credits: [['PipeWire', 'Audio.']],
     children: { type: 'PanelSection', props: { title: 'Bug reports' } }, updates: controller });
   const sections = all(tree).filter(n => n.type === 'PanelSection').map(n => n.props.title);
   same(sections, ['Legion Go 2 Companion', 'Bug reports', "Rayek's store", 'Updates']);
   assert.equal(find(tree, 'Field', 'Version 1.2.0').props.description, 'All-in-one hardware controls.');
   const author = find(tree, 'Field', 'Author').props.description;
-  assert.equal(texts(author).join('|'), 'Rayek · BSD-3-Clause|Vibration portions also retain their MIT notice.');
+  assert.equal(texts(author).join('|'), 'Rayek · GPL-3.0-or-later|Vibration portions also retain their MIT notice.');
   assert.ok(find(tree, 'Field', 'PipeWire'));
   const without = t.show('AboutPage', { name: 'X', version: '1', description: 'D.', license: 'MIT', source: 'github.com/Rayekkk/X' });
   same(all(without).filter(n => n.type === 'PanelSection').map(n => n.props.title), ['X', "Rayek's store"]);

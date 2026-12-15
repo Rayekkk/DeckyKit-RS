@@ -1,5 +1,6 @@
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //
 // Sources: DeckyEQ src/editor.tsx (only A starts editing, every direction stays in the graph while editing, other
 // buttons are taken only when the graph uses them, a grabbed dot moves by as much as the finger and never jumps,

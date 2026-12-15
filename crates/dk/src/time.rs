@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! UTC dates without a time zone database: `%Y-%m-%dT%H:%M:%SZ` (Python's `time.strftime(..., time.gmtime())`), the
 //! form the plugins keep in their records.

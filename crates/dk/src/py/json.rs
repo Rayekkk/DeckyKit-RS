@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
 //! Python's `json.loads` (CPython 3.14's C scanner) for the ports: the same values and the same error texts
 //! (`Expecting value: line 1 column 1 (char 0)`), positions counted in characters. Strict reading of the plugins' own

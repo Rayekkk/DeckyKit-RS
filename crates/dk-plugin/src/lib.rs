@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+// Forked from DeckyReloaded's drl-plugin, Copyright (c) 2026 DeckyReloaded contributors, MIT OR Apache-2.0.
 //! Backends in Rust for DeckyReloaded plugins
 //! ([guide](https://github.com/DeckyReloaded/decky-reloaded/blob/main/docs/plugins/rust.md)).
 //!

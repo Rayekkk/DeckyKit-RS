@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //! What errno values mean, as glibc words them (Python's `os.strerror` on SteamOS); musl words some differently.
 
 /// `strerror` of glibc for errno 0..133 (generated with `python3.14 -c "import os; os.strerror(n)"` on glibc).

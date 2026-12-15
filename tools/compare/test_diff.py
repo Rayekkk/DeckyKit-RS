@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 """diff.py: its comparison, and a whole run on its fixture (a backend in Python and its port to Rust).
 
 The run needs the fixture's Rust backend at BINARY (dk-plugin's example: `cargo build --release -p dk-plugin --example

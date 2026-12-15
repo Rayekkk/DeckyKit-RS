@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 /**
  * Builds the release zip that Decky's "Install Plugin from ZIP" accepts: artifacts/<folder>-<version>.zip and its
  * .sha256 (sha256sum format). `--check` runs every check without writing anything; `--release` also refuses
@@ -21,7 +22,7 @@
  *   third_party/decky-api/. __pycache__, .pyc/.pyo, .DS_Store and nested tests/ folders are left out of listed
  *   folders. A top-level .py file that no entry lists fails the build unless "decky.exclude" names it.
  * - Every other npm package whose code dist/index.js.map shows (node_modules/<name>/ or node_modules/@scope/name/)
- *   ships its licence files (LICENSE*, LICENCE*, COPYING*) under third_party/<name>/ (@scope/name: scope-name);
+ *   ships its licence files (LICENSE*, LICENCE*, COPYING*, NOTICE*, ADDITIONAL-TERMS*) under third_party/<name>/ (@scope/name: scope-name);
  *   a bundled package without one fails the build, naming the package (MIT and most licences require the text).
  * - CHANGELOG style (STANDARD §7): inside each version only the headings "### ✨ Added", "### 🔧 Changed",
  *   "### 🐛 Fixed", "### 🗑️ Removed", in that order, each at most once; no other "###"/"####" headings; inside a
@@ -55,7 +56,7 @@
  *   features applied, each processor plugin.json lists) every crate the backend package reaches through normal
  *   dependencies (not dev or build ones; the workspace's crates too, except the backend and those under its licence,
  *   which LICENSE covers), with name, version, SPDX licence,
- *   repository and the full text of each LICENSE, LICENCE, COPYING or NOTICE file in its folder (a crate without one
+ *   repository and the full text of each LICENSE, LICENCE, COPYING, NOTICE or ADDITIONAL-TERMS file in its folder (a crate without one
  *   gets the standard text of every licence its expression names, from licenses/<SPDX-ID>.txt beside this script; a
  *   missing text fails the build), then musl's and Rust's standard library notices (the binaries are static). A licence that
  *   backend/deny.toml's [licenses] allow list does not permit, or no SPDX licence at all, fails the build (cargo deny
@@ -88,6 +89,7 @@ const MAX_ZIP_BYTES = 32 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 128 * 1024 * 1024;
 const FIXED_TIME = Date.UTC(2000, 0, 1) / 1000;
 const SKIPPED = name => ["__pycache__", ".DS_Store"].includes(name) || /\.py[co]$/.test(name);
+const LICENCE_FILE = /^(licen[cs]e|copying|notice|additional-terms)/i;
 const ALWAYS_FORBIDDEN = [/(^|\/)node_modules(\/|$)/, /(^|\/)\.git(\/|$)/, /(^|\/)\.github(\/|$)/,
   /(^|\/)\.?venv(\/|$)/, /(^|\/)settings\.json(\.bak)?$/, /(^|\/)session\.json$/, /(^|\/)\.env/, /\.(pem|key|log)$/i,
   /(^|\/)__pycache__(\/|$)/, /\.py[co]$/];
@@ -426,7 +428,7 @@ export function rustLicences(repoRoot, manifest, cargo = (args, cwd) => execFile
       if (!ok) fail(`Rust crate ${where} is ${crate.license}, which backend/deny.toml does not allow (${allow.join(", ")})`);
       const folder = dirname(crate.manifest_path);
       const files = readdirSync(folder, { withFileTypes: true })
-        .filter(item => item.isFile() && /^(licen[cs]e|copying|notice)/i.test(item.name)).map(item => item.name).sort();
+        .filter(item => item.isFile() && LICENCE_FILE.test(item.name)).map(item => item.name).sort();
       const texts = files.map(file => `--- ${file} ---\n${readFileSync(join(folder, file), "utf8").replace(/\r\n?/g, "\n").trimEnd()}\n`);
       return `${rule}\n${where}\nLicense: ${crate.license}\nRepository: ${crate.repository ?? "(none given)"}\n\n`
         + (texts.length ? texts.join("\n") : repositoryLicence(crate.repository)
@@ -496,6 +498,8 @@ function main(args) {
   for (const file of readdirSync(repoRoot).filter(f => f.endsWith(".py")))
     if (!contents.includes(file) && !(config.exclude ?? []).includes(file))
       fail(`${file} is not packaged: add it to decky.files, or to decky.exclude when that is intended`);
+  for (const file of ["LICENSE", "ADDITIONAL-TERMS.md", "NOTICE"])
+    if (existsSync(join(repoRoot, file)) && !contents.includes(file)) fail(`${file} is not packaged: add it to decky.files`);
   const forbidden = [...ALWAYS_FORBIDDEN, ...(config.forbidden ?? []).map(r => new RegExp(r, "i"))];
   const strays = untrackedInListedFolders(repoRoot, contents);
   if (strays.length) fail(`not in git (git add it, or remove it): ${strays.slice(0, 5).join(", ")}`);
@@ -547,7 +551,7 @@ function main(args) {
     }
     for (const [name, dir] of bundled) {
       const licences = existsSync(join(repoRoot, dir))
-        ? readdirSync(join(repoRoot, dir)).filter(file => /^(licen[cs]e|copying)/i.test(file)).sort() : [];
+        ? readdirSync(join(repoRoot, dir)).filter(file => LICENCE_FILE.test(file)).sort() : [];
       if (!licences.length) fail(`${dir.split("node_modules/").at(-1)} is in the bundle but ${dir} has no licence file to ship`);
       for (const file of licences) record(stageFrom(join(repoRoot, dir, file), join(top, "third_party", name, file)));
     }

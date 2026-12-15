@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 //
 // Checks what a plugin keeps from DeckyKit-RS, run from the plugin's root (npm does):
 // - every checked copy (files Decky, Cargo or unittest read from the plugin's own folder) equals this version's file,
