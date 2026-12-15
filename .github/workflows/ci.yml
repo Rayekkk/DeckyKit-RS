@@ -70,6 +70,33 @@ jobs:
         env:
           DECKY_LOADER_SRC: decky-loader/backend
 
+  template:
+    name: A new plugin from the template
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.14'
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Make a plugin against this checkout
+        run: node tools/new-plugin.mjs "$RUNNER_TEMP/DeckyProbe" "Decky Probe" "A plugin made by CI." --local
+      - name: Its own checks, all but the tag rule (it has no tag here)
+        run: |
+          cd "$RUNNER_TEMP/DeckyProbe"
+          for script in typecheck test:backend test:rust build package; do npm run "$script"; done
+
   deny:
     name: cargo deny
     runs-on: ubuntu-24.04

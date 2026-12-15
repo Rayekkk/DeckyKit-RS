@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### ✨ Added
+
+- `template/` and `tools/new-plugin.mjs`: a new plugin (panel, two methods, a setting, tests with a full disk, CI and
+  release workflows) pinned to this version's tag; CI makes one and runs its checks.
+
 ## [0.2.0] - 2026-12-14
 
 ### ✨ Added

@@ -1,0 +1,9 @@
+node_modules/
+__pycache__/
+*.log
+
+# Build output
+artifacts/
+backend/target/
+bin/
+dist/

@@ -1,0 +1,31 @@
+# @TITLE@'s backend, built for every processor plugin.json lists by DeckyKit-RS's build/build-backend.sh. The shared
+# code (dk, with the runtime as dk::plugin) comes from one DeckyKit-RS tag, the same in package.json and the workflows.
+[workspace]
+resolver = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[package]
+name = "backend"
+version = "0.1.0"
+edition = "2024"
+license = "BSD-3-Clause"
+publish = false
+
+[dependencies]
+deckykit = { @CARGO_SOURCE@, version = "=@VERSION@" }
+
+[dev-dependencies]
+deckykit = { @CARGO_SOURCE@, version = "=@VERSION@", features = ["testing"] }
+
+[lints]
+workspace = true
+
+# panics stay "unwind" (the default): dk::rpc answers a panicking call instead of ending the plugin
+[profile.release]
+lto = "thin"
+strip = true

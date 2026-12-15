@@ -1,0 +1,18 @@
+{
+  "name": "@TITLE@",
+  "author": "Rayek",
+  "flags": [],
+  "api_version": 1,
+  "main": "main.py",
+  "bin": "dist/index.js",
+  "version": "0.1.0",
+  "publish": {
+    "tags": [],
+    "description": "@DESCRIPTION@",
+    "image": "https://raw.githubusercontent.com/Rayekkk/@REPO@/main/docs/logo.webp"
+  },
+  "decky_reloaded": {
+    "backend": { "x86_64": "bin/backend-x86_64", "aarch64": "bin/backend-aarch64" },
+    "protocol": 1
+  }
+}

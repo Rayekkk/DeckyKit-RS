@@ -1,0 +1,18 @@
+# @TITLE@'s checks: DeckyKit-RS's plugin-checks.yml at the DeckyKit-RS version this plugin builds with.
+name: Quality checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v@VERSION@

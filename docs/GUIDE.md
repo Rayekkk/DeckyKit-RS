@@ -5,6 +5,17 @@ in Cargo, npm and its workflows; `build/check-copies.mjs` checks that the three 
 
 ## Using DeckyKit-RS
 
+### A new plugin
+
+```sh
+node tools/new-plugin.mjs ../DeckyFoo "Decky Foo" "One line about the plugin."
+cd ../DeckyFoo && npm run check
+```
+
+It fills in `template/`, adds the checked copies from this version's tag and makes both lockfiles, so the tag must be
+in the local clone (`git fetch --tags`). The result has a panel with one toggle, its backend and tests, builds for
+x86_64 and aarch64 and passes `npm run check`. Add `README.md`, `docs/logo.webp` and the store's tags yourself.
+
 ### The dk crate
 
 Package `deckykit`, library `dk` (`crates/dk`), BSD-3-Clause. Features (none by default): `net`, `update` (with
@@ -196,6 +207,9 @@ python -W error -m unittest discover -s tests -p "test_*.py"
 python -W error -m unittest discover -s testing -p "*rpc_contract*.py"
 bash build/check-rust.sh .         # Rust: fmt, clippy, tests, aarch64, cargo deny
 ```
+
+`node tools/new-plugin.mjs <folder> <title> <description> --local` makes a plugin against the checkout instead of the
+tag; CI builds and checks one, so a change that breaks the template fails there.
 
 `tools/compare` holds the comparison tools for ports from Python: `diff.py` runs a Python backend and its Rust port
 through the same steps in one sandbox (Linux, user namespaces) and `legacy-updaters.py` checks that every released
