@@ -37,8 +37,8 @@ Everything a plugin takes from here comes from one tag, so Cargo, npm and the wo
 | **Python** | 3.14, for the shim's tests and the plugin's RPC contract test |
 | **cargo-deny** | For the licence and source checks (CI runs it) |
 
-Not checked yet: `plugin-release.yml` has not made a release yet, and DeckyLS is the only plugin that builds from a
-tag of this repository; the other Rust ports still use copies of the same crates and scripts.
+Not checked yet: `plugin-release.yml` has not made a release yet, and no plugin built from a 0.2 or 0.3 tag has run on a
+console. DeckyLS and DeckyVibranceHDR build from a tag; my other Rust ports still use copies of the same code.
 
 ## Installation
 

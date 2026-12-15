@@ -176,16 +176,17 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
 
 - `build/check-rust.sh .` on Windows (clippy and tests) with the Linux tests built for musl and run in WSL, also as
   root, the aarch64 build and cargo deny: all passed.
-- `tests/test_build.py` (44 tests of the build scripts and the panel code on a fixture plugin with the package
+- `tests/test_build.py` (the build scripts and the panel code on a fixture plugin with the package
   installed in its `node_modules`) on Windows, and `tests/check-copies.test.mjs`.
 - `tests/test_shim_contract.py`: the shim and an example backend under Decky Loader 3.3.1's own plugin code (calls,
   errors, events, restart, stop, uninstall), in WSL and in CI.
 - Failure tests of `dk::fs` and `Record` at every step of a write (full disk, error, kill) and property tests of the
   Steam parsers and dates.
 - `tools/compare` tests in WSL and CI, with a whole run of its Python fixture against its Rust port.
-- The crates are the code my six Rust plugin ports use today as copies; DeckyLS ran on a Legion Go 2 with Decky
-  Loader 3.3.1. DeckyLS builds from tag v0.1.0 and its `plugin-checks.yml` run passed on GitHub;
-  `plugin-release.yml` has not made a release yet.
+- DeckyLS and DeckyVibranceHDR build from a tag, pass `plugin-checks.yml` on GitHub and behave like their last Python
+  versions in `tools/compare`. My other Rust ports still use copies of earlier code.
+- On a Legion Go 2 with Decky Loader 3.3.1 only DeckyLS ran, on the code before 0.2.0. `plugin-release.yml` has not made a
+  release yet.
 
 ## How it works
 
