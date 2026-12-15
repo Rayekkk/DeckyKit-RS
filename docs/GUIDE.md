@@ -183,8 +183,9 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
 - Failure tests of `dk::fs` and `Record` at every step of a write (full disk, error, kill) and property tests of the
   Steam parsers and dates.
 - `tools/compare` tests in WSL and CI, with a whole run of its Python fixture against its Rust port.
-- DeckyLS and DeckyVibranceHDR build from a tag, pass `plugin-checks.yml` on GitHub and behave like their last Python
-  versions in `tools/compare`. FSR4Injector does too, not yet built on GitHub. My other Rust ports still use copies of earlier code.
+- DeckyLS, DeckyVibranceHDR and FSR4Injector build from a tag, pass `plugin-checks.yml` on GitHub and behave like their
+  last Python versions in `tools/compare`. DeckyReshade does too, not yet built on GitHub. My other Rust ports still use
+  copies of earlier code.
 - On a Legion Go 2 with Decky Loader 3.3.1 only DeckyLS ran, on the code before 0.2.0. `plugin-release.yml` has not made a
   release yet.
 

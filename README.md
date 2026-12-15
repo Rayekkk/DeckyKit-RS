@@ -38,7 +38,7 @@ Everything a plugin takes from here comes from one tag, so Cargo, npm and the wo
 | **cargo-deny** | For the licence and source checks (CI runs it) |
 
 Not checked yet: `plugin-release.yml` has not made a release yet, and no plugin built from a 0.2 or 0.3 tag has run on a
-console. DeckyLS, DeckyVibranceHDR and FSR4Injector build from a tag; my other Rust ports still use copies of the same code.
+console. DeckyLS, DeckyVibranceHDR, FSR4Injector and DeckyReshade build from a tag; my other Rust ports still use copies of the same code.
 
 ## Installation
 
