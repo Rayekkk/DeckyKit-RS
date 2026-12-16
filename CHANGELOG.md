@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.3.1] - 2026-12-16
+
+### 🔧 Changed
+
+- `dk::net` sends `Authorization`, `Proxy-Authorization` and `Cookie` only to the host of the first URL. After a
+  redirect to another host they are gone for the rest of the request. A plugin that needs them there has to request
+  that URL itself.
+- `dk::fs::sha256_file` refuses anything but a regular file (a FIFO used to hang it), and as root also a symbolic link.
+  A root plugin that hashes a linked file has to resolve the link first.
+- `dk::fs::open_directory` refuses a part that is not a single folder name, such as `..` or `a/b`.
+
+### 🐛 Fixed
+
+**Backend**
+- Two backends of one plugin could run at the same time after an uninstall or update removed the lock file.
+- Running out of open files no longer keeps a whole processor core busy.
+- A panic in `on_main` is written to the plugin's log.
+- A panic while reading the state for a refusal no longer replaces the refusal's message.
+
+**Settings**
+- `Settings::set` keeps the permissions of the file and never writes through a link left at `<name>.json.new`.
+
+**Updates**
+- A download that panicked no longer blocks every later one until a restart.
+
+**Steam**
+- `text_kv` reads a file that starts with a byte order mark.
+
 ## [0.3.0] - 2026-12-15
 
 ### 🔧 Changed

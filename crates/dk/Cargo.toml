@@ -1,6 +1,6 @@
 [package]
 name = "deckykit"
-version = "0.3.0"
+version = "0.3.1"
 rust-version = "1.89"
 repository.workspace = true
 description = "Shared backend code for Decky Loader plugins with a backend in Rust"
@@ -13,7 +13,7 @@ name = "dk"
 
 [dependencies]
 bytes = { version = "1", optional = true }
-dk-plugin = { path = "../dk-plugin", version = "=0.3.0" }
+dk-plugin = { path = "../dk-plugin", version = "=0.3.1" }
 flate2 = { optional = true, version = "1", default-features = false, features = ["rust_backend"] }
 http-body-util = { version = "0.1", optional = true }
 hyper = { optional = true, version = "1", default-features = false, features = ["http1", "client"] }
