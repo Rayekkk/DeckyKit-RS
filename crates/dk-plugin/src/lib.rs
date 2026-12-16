@@ -212,19 +212,15 @@ impl Plugin {
         std::process::exit(1)
     }
 
-    /// One line in, at most one line out.
-    async fn message(&self, line: &str, state: &State) -> Option<String> {
-        let data: Value = serde_json::from_str(line).ok()?;
-        if let Some(flag) = data.get("uninstall") {
-            state.uninstalling.set(flag.as_bool().unwrap_or(false));
+    /// One message in, at most one line out. Its effect on the stop is [`State::note`]'s.
+    async fn message(&self, data: &Value) -> Option<String> {
+        if data.get("uninstall").is_some() {
             return (data.get("confirm") == Some(&Value::Bool(true))).then(|| "{}".to_owned());
         }
         if let Some(step) = data.get("lifecycle").and_then(Value::as_str) {
             match step {
                 "unload" => once(&self.unload).await,
                 "uninstall" => {
-                    // a stop while it runs waits for its end
-                    state.uninstalling.set(true);
                     // never beside the unload step: the shim stops waiting for that after 4 s, it may still run
                     once(&self.unload).await;
                     once(&self.uninstall).await;
@@ -261,6 +257,18 @@ impl Plugin {
 #[derive(Default)]
 struct State {
     uninstalling: std::cell::Cell<bool>,
+}
+
+impl State {
+    /// Takes in what a message says about an uninstall. Called as the line is read, not in the message's own task: the
+    /// shim may be gone right after it, and the stop then has to know.
+    fn note(&self, data: &Value) {
+        if let Some(flag) = data.get("uninstall") {
+            self.uninstalling.set(flag.as_bool().unwrap_or(false));
+        } else if data["lifecycle"] == "uninstall" {
+            self.uninstalling.set(true);
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -305,14 +313,29 @@ async fn serve(plugin: Plugin) -> i32 {
     };
     once(&plugin.migration).await;
     let main = plugin.main.clone();
-    tokio::task::spawn_local(async move { once(&main).await });
+    tokio::task::spawn_local(async move {
+        if let Err(err) = tokio::task::spawn_local(async move { once(&main).await }).await
+            && err.is_panic()
+        {
+            let payload = err.into_panic();
+            let msg = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("non-string panic payload");
+            error!("on_main panicked: {msg}");
+        }
+    });
     let state = Rc::new(State::default());
     let (shim_gone, mut gone) = mpsc::unbounded_channel::<()>();
     let mut first = true;
     loop {
         tokio::select! {
             accepted = listener.accept() => {
-                let Ok((stream, _)) = accepted else { continue };
+                let Ok((stream, _)) = accepted else {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    continue;
+                };
                 let (plugin, state) = (plugin.clone(), state.clone());
                 // under Decky Loader the shim's connection is the first and only one: when it closes, the shim is gone
                 let shim_gone = (first && !available()).then(|| shim_gone.clone());
@@ -330,13 +353,17 @@ async fn serve(plugin: Plugin) -> i32 {
                     });
                     let mut lines = BufReader::new(read).lines();
                     while let Ok(Some(line)) = lines.next_line().await {
-                        if line == r#"{"events": true}"# {
+                        let Ok(data) = serde_json::from_str::<Value>(&line) else {
+                            continue;
+                        };
+                        if data["events"] == true {
                             take_events(&tx, true);
                             continue;
                         }
-                        let (plugin, state, tx) = (plugin.clone(), state.clone(), tx.clone());
+                        state.note(&data);
+                        let (plugin, tx) = (plugin.clone(), tx.clone());
                         tokio::task::spawn_local(async move {
-                            if let Some(answer) = plugin.message(&line, &state).await {
+                            if let Some(answer) = plugin.message(&data).await {
                                 let _ = tx.send(answer);
                             }
                         });
@@ -442,25 +469,34 @@ async fn single_instance() -> Option<(std::fs::File, PathBuf)> {
 
 #[cfg(unix)]
 async fn wait_for_lock(path: &Path) -> Option<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt as _;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path);
-    let file = match file {
-        Ok(file) => file,
-        Err(e) => {
-            error!("no lock against a second backend, {path:?}: {e}");
-            return None;
-        }
-    };
+    use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
     let mut tries = 0u32;
     loop {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path);
+        let file = match file {
+            Ok(file) => file,
+            Err(e) => {
+                error!("no lock against a second backend, {path:?}: {e}");
+                return None;
+            }
+        };
         match file.try_lock() {
             Ok(()) => {
+                let same_inode = match (file.metadata(), std::fs::symlink_metadata(path)) {
+                    (Ok(open), Ok(disk)) => open.dev() == disk.dev() && open.ino() == disk.ino(),
+                    _ => false,
+                };
+                if !same_inode {
+                    // The previous holder unlinked the lockfile while we waited; re-open on the live path.
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    continue;
+                }
                 if tries > 0 {
                     info!("the earlier backend ended; starting");
                 }
@@ -806,7 +842,6 @@ mod tests {
     }
 
     fn lines(plugin: &Plugin, lines: &[&str]) -> Vec<Option<Value>> {
-        let state = State::default();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -814,7 +849,7 @@ mod tests {
         tokio::task::LocalSet::new().block_on(&runtime, async {
             let mut out = vec![];
             for line in lines {
-                let answer = plugin.message(line, &state).await;
+                let answer = plugin.message(&serde_json::from_str(line).unwrap()).await;
                 out.push(answer.map(|a| serde_json::from_str(&a).unwrap()));
             }
             out
@@ -837,7 +872,6 @@ mod tests {
                 r#"{"lifecycle": "unload"}"#,
                 r#"{"lifecycle": "unload"}"#,
                 r#"{"lifecycle": "uninstall", "id": "u"}"#,
-                "not json",
             ],
         );
         assert_eq!(
@@ -867,7 +901,6 @@ mod tests {
             out[9],
             Some(json!({"type": 1, "id": "u", "res": null, "success": true}))
         );
-        assert_eq!(out[10], None);
         assert_eq!(steps.get(), 11, "unload once, uninstall once");
     }
 
@@ -889,27 +922,21 @@ mod tests {
                 unloads.set(unloads.get() + 1);
             })
             .on_uninstall(move || async move { uninstalls.set(uninstalls.get() + 10) });
-        let state = Rc::new(State::default());
         block_on(async {
-            let (p, st) = (plugin.clone(), state.clone());
+            let p = plugin.clone();
             // the shim asks for the unload step, then is gone while it runs
             tokio::task::spawn_local(async move {
-                p.message(r#"{"lifecycle": "unload", "id": "1"}"#, &st)
-                    .await
+                p.message(&json!({"lifecycle": "unload", "id": "1"})).await
             });
             tokio::task::yield_now().await;
             once(&plugin.unload).await;
             assert_eq!(ran.get(), 1, "the stop waited for the unload step's end");
-            let (p, st) = (plugin.clone(), state.clone());
+            let p = plugin.clone();
             tokio::task::spawn_local(async move {
-                p.message(r#"{"lifecycle": "uninstall", "id": "2"}"#, &st)
+                p.message(&json!({"lifecycle": "uninstall", "id": "2"}))
                     .await
             });
             tokio::task::yield_now().await;
-            assert!(
-                state.uninstalling.get(),
-                "an uninstall the shim began counts"
-            );
             once(&plugin.uninstall).await;
             once(&plugin.unload).await;
         });
@@ -926,20 +953,34 @@ mod tests {
                 unloads.borrow_mut().push("unload");
             })
             .on_uninstall(move || async move { uninstalls.borrow_mut().push("uninstall") });
-        let state = Rc::new(State::default());
         block_on(async {
-            let (p, st) = (plugin.clone(), state.clone());
+            let p = plugin.clone();
             tokio::task::spawn_local(async move {
-                p.message(r#"{"lifecycle": "unload", "id": "1"}"#, &st)
-                    .await
+                p.message(&json!({"lifecycle": "unload", "id": "1"})).await
             });
             tokio::task::yield_now().await;
             // the shim gave up waiting for the unload step and asks for the uninstall step
             plugin
-                .message(r#"{"lifecycle": "uninstall", "id": "2"}"#, &state)
+                .message(&json!({"lifecycle": "uninstall", "id": "2"}))
                 .await;
         });
         assert_eq!(*order.borrow(), ["unload", "uninstall"]);
+    }
+
+    #[test]
+    fn an_uninstall_counts_from_the_moment_its_line_is_read() {
+        let state = State::default();
+        for (line, uninstalling) in [
+            (json!({"lifecycle": "unload"}), false),
+            (json!({"lifecycle": "uninstall"}), true),
+            (json!({"method": "add", "args": []}), true),
+            (json!({"uninstall": false}), false),
+            (json!({"uninstall": true}), true),
+            (json!(7), true),
+        ] {
+            state.note(&line);
+            assert_eq!(state.uninstalling.get(), uninstalling, "{line}");
+        }
     }
 
     #[test]
@@ -989,6 +1030,22 @@ mod tests {
                 second.unwrap().unwrap().is_some(),
                 "goes on once the first ended"
             );
+        });
+        block_on(async {
+            let old = wait_for_lock(&path).await.unwrap();
+            let path2 = path.clone();
+            let second = tokio::task::spawn_local(async move { wait_for_lock(&path2).await });
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await; // it opened the old file
+            std::fs::remove_file(&path).unwrap(); // an uninstall removes the lock while it still holds it
+            drop(old);
+            let second = tokio::time::timeout(std::time::Duration::from_secs(2), second).await;
+            let second = second.unwrap().unwrap().unwrap();
+            let third = std::fs::File::open(&path).unwrap();
+            assert!(
+                third.try_lock().is_err(),
+                "the lock at the path is the second's"
+            );
+            drop(second);
         });
         std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("link.lock")).unwrap();
         assert!(
