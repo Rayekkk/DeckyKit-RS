@@ -326,3 +326,10 @@ proptest! {
         prop_assert_eq!(found.len(), if junk_is_entry { 3 } else { 2 });
     }
 }
+
+#[test]
+fn text_kv_skips_a_byte_order_mark() {
+    let parsed = text_kv("\u{feff}\"AppState\" { \"name\" \"Game\" }".as_bytes()).unwrap();
+    let app = get(&parsed, "AppState").and_then(Kv::as_map).unwrap();
+    assert_eq!(get(app, "name").and_then(Kv::as_str), Some("Game"));
+}

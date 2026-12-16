@@ -175,6 +175,7 @@ fn wide_string(data: &[u8], at: &mut usize) -> Result<String, Damaged> {
 
 /// Valve's text KeyValues.
 pub fn text_kv(data: &[u8]) -> Result<Map, Damaged> {
+    let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
     let mut lexer = Lexer { data, at: 0 };
     text_map(&mut lexer, 0, true)
 }
