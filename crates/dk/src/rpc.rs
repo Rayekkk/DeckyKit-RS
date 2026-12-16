@@ -293,17 +293,28 @@ impl Call {
                     key,
                 );
                 let state = match &b.state {
-                    Some(state) => match state().await {
-                        Ok(value) => Some(value),
-                        Err(error) => {
-                            let text = self.report(
-                                &format!("{name}: the state for a refusal could not be read"),
-                                &error,
-                            );
-                            (b.log)(dk_plugin::Level::Error, &text);
-                            None
+                    Some(state) => {
+                        let state = state.clone();
+                        let res = match tokio::task::spawn_local(async move { state().await }).await
+                        {
+                            Ok(r) => r,
+                            Err(err) if err.is_panic() => {
+                                Err(Error::new("PanicException", "state callback panicked"))
+                            }
+                            Err(err) => Err(Error::new("CancelledError", err.to_string())),
+                        };
+                        match res {
+                            Ok(value) => Some(value),
+                            Err(error) => {
+                                let text = self.report(
+                                    &format!("{name}: the state for a refusal could not be read"),
+                                    &error,
+                                );
+                                (b.log)(dk_plugin::Level::Error, &text);
+                                None
+                            }
                         }
-                    },
+                    }
                     None => None,
                 };
                 let mut extra = e.extra().clone();
@@ -593,5 +604,26 @@ mod tests {
             assert_eq!(call.await.unwrap(), Ok(ok(None)));
         });
         assert_eq!(*order.borrow(), vec!["ready", "call"]);
+    }
+
+    #[test]
+    fn a_panicking_state_callback_is_caught_and_respects_privacy() {
+        let (lines, log) = logged();
+        let rpc = Boundary::new(None)
+            .state(|| async {
+                panic!("secret=token123");
+            })
+            .log_to(log)
+            .private(true);
+        let plugin = Plugin::new().rpc(&rpc, "save", &[], &[], |[]| async {
+            Err(Error::refusal("bad input"))
+        });
+        let answer = plugin.call("save", vec![]).unwrap();
+        assert_eq!(answer, json!({"ok": false, "error": "bad input"}));
+        assert!(lines.borrow().iter().any(|(lvl, msg)| {
+            lvl == "ERROR"
+                && msg.contains("PanicException; private details omitted")
+                && !msg.contains("secret=token123")
+        }));
     }
 }
