@@ -168,6 +168,21 @@ fn a_stable_release_with_a_verified_zip_can_be_downloaded() {
 }
 
 #[test]
+fn a_download_that_panics_does_not_block_the_next_one() {
+    let home = TempDir::new();
+    let zip = zip_of(&files("1.2.0"));
+    github(&release("1.2.0", &zip), &zip);
+    let updates = updates(&home.0);
+    FAKE.with(|f| {
+        let _held = f.borrow(); // the test's GitHub panics when asked now
+        let download = std::panic::AssertUnwindSafe(|| block_on(updates.download("1.2.0")));
+        assert!(std::panic::catch_unwind(download).is_err());
+    });
+    let answer = block_on(updates.download("1.2.0"));
+    assert_eq!(answer["ok"], true, "{answer}");
+}
+
+#[test]
 fn only_published_stable_x_y_z_releases() {
     let home = TempDir::new();
     let zip = zip_of(&files("1.2.0"));

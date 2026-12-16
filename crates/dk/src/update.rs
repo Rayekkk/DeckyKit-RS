@@ -558,14 +558,21 @@ impl Updates {
 
     /// Save the release the user saw (`expected_version`) to Downloads, checked again first.
     pub async fn download(&self, expected_version: &str) -> Value {
+        struct ClearDownloading<'a>(&'a Cell<bool>);
+        impl Drop for ClearDownloading<'_> {
+            fn drop(&mut self) {
+                self.0.set(false);
+            }
+        }
         if self.downloading.replace(true) {
             return json!({"ok": false, "error": "A download is already running."});
         }
+        let clear = ClearDownloading(&self.downloading);
         let started = Instant::now();
         let stage = Rc::new(Cell::new("release_check"));
         let reused = Rc::new(Cell::new(false));
         let result = self.download_steps(expected_version, &stage, &reused).await;
-        self.downloading.set(false);
+        drop(clear);
         match result {
             Ok((path, release)) => {
                 self.log(
@@ -998,7 +1005,7 @@ fn validate(config: &Config, closed: &AtomicBool, data: &[u8], version: &str) ->
             files.push(folded);
         }
         sizes.push((name, entry.size(), is_dir));
-        total += entry.size();
+        total = total.saturating_add(entry.size());
         if total > config.max_expanded {
             return Err(refusal("The release ZIP expands beyond the size limit."));
         }
