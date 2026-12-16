@@ -655,10 +655,36 @@ impl Settings {
         let mut writer = serde_json::Serializer::with_formatter(&mut text, formatter);
         serde::Serialize::serialize(&self.values, &mut writer).map_err(io::Error::other)?;
         let new = self.path.with_extension("json.new");
-        let mut file = std::fs::File::create(&new)?;
-        file.write_all(&text)?;
-        file.sync_all()?;
-        std::fs::rename(&new, &self.path)
+        let _ = std::fs::remove_file(&new); // left by a write that was cut off, or a link someone put there
+        let written = self
+            .write_new(&new, &text)
+            .and_then(|()| std::fs::rename(&new, &self.path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&new);
+        }
+        written
+    }
+
+    /// Writes `text` to `new`, which must not exist, with the permissions of the settings file it will replace.
+    fn write_new(&self, new: &Path, text: &[u8]) -> io::Result<()> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        let mode = {
+            use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+            let old = std::fs::symlink_metadata(&self.path).ok();
+            let mode = old.filter(|m| m.is_file()).map(|m| m.mode() & 0o777);
+            options.mode(mode.unwrap_or(0o644));
+            mode
+        };
+        let mut file = options.open(new)?;
+        #[cfg(unix)]
+        if let Some(mode) = mode {
+            use std::os::unix::fs::PermissionsExt as _;
+            file.set_permissions(std::fs::Permissions::from_mode(mode))?; // the umask applies to open
+        }
+        file.write_all(text)?;
+        file.sync_all()
     }
 
     /// All values, in the file's order.
@@ -1083,8 +1109,40 @@ mod tests {
             "{\n    \"zeta\": \"ł\",\n    \"a\": {\n        \"b\": [\n            1,\n            2\n        ]\n    }\n}"
         );
         assert_eq!(Settings::open_in(&dir, "s").get("zeta"), Some(&json!("ł")));
+        // a write that was cut off left its file: the next one goes through and takes it away
+        std::fs::write(dir.join("s.json.new"), "{ half").unwrap();
+        settings.set("a", 1).unwrap();
+        assert_eq!(Settings::open_in(&dir, "s").get("a"), Some(&json!(1)));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::write(dir.join("broken.json"), "{").unwrap();
         assert!(Settings::open_in(&dir, "broken").values().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_set_preserves_existing_file_mode() {
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+        let dir = std::env::temp_dir().join(format!("drl-plugin-mode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("s.json");
+        std::fs::write(&file, "{}").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o664)).unwrap();
+        let mut settings = Settings::open_in(&dir, "s");
+        settings.set("k", 1).unwrap();
+        assert_eq!(std::fs::metadata(&file).unwrap().mode() & 0o777, 0o664);
+        // replacing a symlink must never inherit symlink's 0o777 execute bits
+        let link = dir.join("link.json");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let mut linked = Settings::open_in(&dir, "link");
+        linked.set("k", 2).unwrap();
+        assert_eq!(std::fs::symlink_metadata(&link).unwrap().mode() & 0o111, 0);
+        // a link put where the new file goes is removed, never written through
+        std::os::unix::fs::symlink(&link, dir.join("s.json.new")).unwrap();
+        let before = std::fs::read(&link).unwrap();
+        settings.set("k", 3).unwrap();
+        assert_eq!(std::fs::read(&link).unwrap(), before);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
