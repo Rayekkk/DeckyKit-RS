@@ -46,6 +46,16 @@ fn answer(path: &str) -> (String, Vec<u8>, Option<usize>, u64) {
     match path {
         "/file" => ok("hello"),
         "/agent" => (String::new(), vec![], None, 0), // replaced below with the request's User-Agent
+        "/echo-headers" => (String::new(), vec![], None, 0), // replaced below with the raw request headers
+        "/to-same-headers" => (
+            "HTTP/1.1 302 Found\r\nLocation: /echo-headers\r\nContent-Length: 0\r\n".into(),
+            vec![],
+            None,
+            0,
+        ),
+        "/to-localhost-headers" => (String::new(), vec![], None, 0), // replaced below with port
+        "/bounce-back-headers" => (String::new(), vec![], None, 0),  // replaced below with port
+        "/bounce-start" => (String::new(), vec![], None, 0),         // replaced below with port
         "/missing" => (
             "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n".into(),
             vec![],
@@ -174,6 +184,21 @@ async fn server() -> (u16, std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>
                 if path == "/agent" {
                     body = agent.into_bytes();
                     status = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n", body.len());
+                } else if path == "/echo-headers" {
+                    body = head.into_bytes();
+                    status = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n", body.len());
+                } else if path == "/to-localhost-headers" {
+                    status = format!(
+                        "HTTP/1.1 302 Found\r\nLocation: https://localhost:{port}/echo-headers\r\nContent-Length: 0\r\n"
+                    );
+                } else if path == "/bounce-start" {
+                    status = format!(
+                        "HTTP/1.1 302 Found\r\nLocation: https://localhost:{port}/bounce-back-headers\r\nContent-Length: 0\r\n"
+                    );
+                } else if path == "/bounce-back-headers" {
+                    status = format!(
+                        "HTTP/1.1 302 Found\r\nLocation: https://127.0.0.1:{port}/echo-headers\r\nContent-Length: 0\r\n"
+                    );
                 }
                 tokio::time::sleep(Duration::from_millis(delay)).await;
                 let _ = tls
@@ -715,4 +740,91 @@ fn ssl_cert_file_replaces_the_roots_as_in_python() {
     let webpki = webpki_roots::TLS_SERVER_ROOTS.len();
     assert_eq!(roots_from(None).len(), webpki);
     assert_eq!(roots_from(Some(b"not a certificate")).len(), webpki);
+}
+
+#[test]
+fn cross_host_redirect_strips_auth_and_cookie_headers() {
+    if !cpu_supported() {
+        return;
+    }
+    block_on(async {
+        let (port, _) = server().await;
+        local(port, CA);
+        let opts = Options {
+            headers: vec![
+                ("Authorization".into(), "Bearer secret-token".into()),
+                ("Cookie".into(), "session=topsecret".into()),
+                ("X-Keep".into(), "still-here".into()),
+            ],
+            ..options()
+        };
+        let same = String::from_utf8(
+            get(
+                &format!("https://127.0.0.1:{port}/to-same-headers"),
+                None,
+                &opts,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(
+            same.contains("secret-token"),
+            "same-host keeps auth: {same}"
+        );
+        assert!(
+            same.contains("session=topsecret"),
+            "same-host keeps cookie: {same}"
+        );
+        assert!(
+            same.contains("still-here"),
+            "same-host keeps custom header: {same}"
+        );
+
+        let cross = String::from_utf8(
+            get(
+                &format!("https://127.0.0.1:{port}/to-localhost-headers"),
+                None,
+                &opts,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(
+            !cross.contains("secret-token"),
+            "cross-host strips auth: {cross}"
+        );
+        assert!(
+            !cross.contains("session=topsecret"),
+            "cross-host strips cookie: {cross}"
+        );
+        assert!(
+            cross.contains("still-here"),
+            "cross-host keeps custom header: {cross}"
+        );
+
+        let bounce = String::from_utf8(
+            get(
+                &format!("https://127.0.0.1:{port}/bounce-start"),
+                None,
+                &opts,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(
+            !bounce.contains("secret-token"),
+            "bounce back to initial host keeps auth stripped: {bounce}"
+        );
+        assert!(
+            !bounce.contains("session=topsecret"),
+            "bounce back to initial host keeps cookie stripped: {bounce}"
+        );
+        assert!(
+            bounce.contains("still-here"),
+            "bounce back keeps custom header: {bounce}"
+        );
+    });
 }

@@ -7,6 +7,8 @@
 //! - Only `https://` URLs on port 443, without `user:password@`, a `#fragment` or control characters. Every call
 //!   names its `hosts` (`None` only on purpose); the first URL and every redirect pass the same check; with
 //!   [`Redirects::Never`] any redirect is refused, with [`Redirects::To`] it must also go to one of those hosts.
+//! - `Authorization`, `Proxy-Authorization` and `Cookie` go only to the first URL's host: once a redirect leaves it they
+//!   are dropped for the rest of the request, also when a later redirect comes back.
 //! - TLS is always verified (hostname and chain) against the Mozilla roots of `webpki-roots`, never turned off.
 //!   (Python used the system's store: a server only a locally added root trusts is a difference.) As Python's `ssl`
 //!   does, a PEM file named by `SSL_CERT_FILE` replaces them ([`roots_from`]); one without a certificate is ignored.
@@ -603,11 +605,14 @@ async fn open(
     options: &Options<'_>,
 ) -> Result<Head, NetError> {
     let mut url_now = check_url(url, options.hosts)?;
+    let initial_host = url_now.host.clone();
     let mut method = hyper::Method::from_bytes(method.as_bytes())
         .map_err(|_| NetError::of("ValueError", "not an HTTP method"))?;
     let mut body = Bytes::copy_from_slice(body);
+    let mut cross_host = false;
     for redirect in 0..=MAX_REDIRECTS {
-        let head = send_once(&method, &url_now, body.clone(), options).await?;
+        cross_host |= url_now.host != initial_host;
+        let head = send_once(&method, &url_now, body.clone(), options, cross_host).await?;
         let status = head.status;
         let location = header(&head.headers, "location").map(str::to_owned);
         let Some(location) = location.filter(|_| matches!(status, 301 | 302 | 303 | 307 | 308))
@@ -738,6 +743,7 @@ async fn send_once(
     url: &Url,
     body: Bytes,
     options: &Options<'_>,
+    cross_host: bool,
 ) -> Result<Head, NetError> {
     let connecting = async {
         let tcp = connect(&url.host, url.port).await?;
@@ -785,6 +791,14 @@ async fn send_once(
         headers.insert(hyper::header::RANGE, range);
     }
     for (name, value) in &options.headers {
+        if cross_host
+            && matches!(
+                name.to_ascii_lowercase().as_str(),
+                "authorization" | "cookie" | "proxy-authorization"
+            )
+        {
+            continue;
+        }
         let name = HeaderName::from_bytes(name.as_bytes())
             .map_err(|_| NetError::of("ValueError", "not a header name"))?;
         let value = HeaderValue::from_str(value)
