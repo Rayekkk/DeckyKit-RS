@@ -10,6 +10,7 @@
 - `dk::fs::sha256_file` refuses anything but a regular file (a FIFO used to hang it), and as root also a symbolic link.
   A root plugin that hashes a linked file has to resolve the link first.
 - `dk::fs::open_directory` refuses a part that is not a single folder name, such as `..` or `a/b`.
+- `plugin-checks.yml` runs `cargo deny` from its release binary, so a plugin's CI no longer depends on Docker Hub.
 
 ### 🐛 Fixed
 

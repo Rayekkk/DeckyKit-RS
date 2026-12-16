@@ -54,9 +54,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          manifest-path: backend/Cargo.toml
+      - name: Install cargo-deny (its release binary, pinned by SHA-256)
+        # deliberate: not EmbarkStudios/cargo-deny-action, which needs an image from Docker Hub on every run
+        env:
+          VERSION: 0.22.3
+          SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          name="cargo-deny-$VERSION-x86_64-unknown-linux-musl"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o deny.tar.gz "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$name.tar.gz"
+          echo "$SHA256  deny.tar.gz" | sha256sum -c
+          mkdir deny
+          tar -xzf deny.tar.gz -C deny --strip-components=1
+          echo "$RUNNER_TEMP/deny" >> "$GITHUB_PATH"
+      - name: Install the pinned toolchain
+        working-directory: backend
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Licences, advisories, bans and sources
+        working-directory: backend
+        run: cargo deny --locked check
 
   python:
     name: Python tests (3.14)
