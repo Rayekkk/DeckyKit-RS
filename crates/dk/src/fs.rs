@@ -252,10 +252,24 @@ fn create_folders(folder: &Path, folder_mode: Option<u32>) -> Result<(), Error> 
     builder.recursive(true);
     #[cfg(unix)]
     if let Some(mode) = folder_mode {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        use std::os::unix::fs::DirBuilderExt;
         builder.mode(mode);
         builder.create(folder)?;
-        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode))?; // the umask applies to mkdir
+        let fd = match nix::fcntl::open(
+            folder,
+            unix::DIR | nix::fcntl::OFlag::O_NOFOLLOW,
+            nix::sys::stat::Mode::empty(),
+        ) {
+            Ok(fd) => fd,
+            Err(nix::errno::Errno::ELOOP) => {
+                return Err(unsafe_path(format!("{} is a symbolic link", name(folder))));
+            }
+            Err(_) if folder.is_symlink() => {
+                return Err(unsafe_path(format!("{} is a symbolic link", name(folder))));
+            }
+            Err(e) => return Err(unix::os(e)),
+        };
+        nix::sys::stat::fchmod(&fd, unix::mode(mode)).map_err(unix::os)?; // the umask applies to mkdir
         return Ok(());
     }
     let _ = folder_mode;
@@ -316,7 +330,28 @@ fn orphan(name: &str, leaf: &str, modified: Option<SystemTime>) -> bool {
 /// The SHA-256 of a file's content, read in blocks.
 pub fn sha256_file(path: &Path) -> Result<String, Error> {
     use sha2::Digest;
-    let mut file = File::open(path)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let mut flags = nix::fcntl::OFlag::O_NONBLOCK;
+        if strict(None) {
+            flags |= nix::fcntl::OFlag::O_NOFOLLOW;
+        }
+        opts.custom_flags(flags.bits());
+    }
+    let mut file = match opts.open(path) {
+        Ok(file) => file,
+        #[cfg(unix)]
+        Err(e) if e.raw_os_error() == Some(nix::errno::Errno::ELOOP as i32) => {
+            return Err(unsafe_path(format!("{} is a symbolic link", name(path))));
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if !file.metadata()?.is_file() {
+        return Err(unsafe_path(format!("{} is not a regular file", name(path))));
+    }
     let mut digest = sha2::Sha256::new();
     let mut buf = vec![0; CHUNK];
     loop {
@@ -723,6 +758,13 @@ mod unix {
             None => nix::fcntl::open("/", flags, Mode::empty()).map_err(os)?,
         };
         for part in parts {
+            if part.is_empty()
+                || matches!(*part, "." | "..")
+                || part.contains('/')
+                || part.contains('\0')
+            {
+                return Err(unsafe_path(format!("{part:?} is not a single folder name")));
+            }
             let mut owner = None;
             let child = match nix::fcntl::openat(&fd, *part, flags, Mode::empty()) {
                 Ok(child) => child,

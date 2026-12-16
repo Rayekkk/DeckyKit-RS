@@ -789,6 +789,29 @@ mod posix {
         let e = write_json(&theirs.join("a.json"), &json!({}), &secret).unwrap_err();
         assert_eq!(e.message(), "theirs belongs to another user");
     }
+
+    /// Needs root: `--ignored owners` as root (build/check-rust.sh).
+    #[test]
+    #[ignore]
+    fn owners_as_root_a_hash_never_follows_a_link() {
+        let dir = TempDir::new();
+        write(&dir.join("data"), b"hello");
+        assert_eq!(sha256_file(&dir.join("data")).unwrap(), sha256(b"hello"));
+        std::os::unix::fs::symlink(dir.join("data"), dir.join("link")).unwrap();
+        let e = sha256_file(&dir.join("link")).unwrap_err();
+        assert_eq!(e.message(), "link is a symbolic link");
+    }
+
+    #[test]
+    fn a_hash_of_a_fifo_or_a_folder_is_refused_at_once() {
+        let dir = TempDir::new();
+        nix::unistd::mkfifo(&dir.join("pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        std::fs::create_dir(dir.join("folder")).unwrap();
+        for name in ["pipe", "folder"] {
+            let e = sha256_file(&dir.join(name)).unwrap_err();
+            assert_eq!(e.message(), format!("{name} is not a regular file"));
+        }
+    }
 }
 
 /// The shared failure tests (DeckyKit TESTING.md §3) run against dk::fs's own writes.
@@ -1038,5 +1061,33 @@ mod settings {
         assert_eq!(loaded.status, Status::Lost);
         assert!(!loaded.detail.is_empty());
         assert_eq!(loaded.value, Value::Object(defaults()));
+    }
+}
+
+#[test]
+fn sha256_file_hashes_regular_file_and_respects_symlink_policy() {
+    let dir = TempDir::new();
+    let path = dir.join("data.bin");
+    write(&path, b"hello");
+    assert_eq!(sha256_file(&path).unwrap(), sha256(b"hello"));
+    #[cfg(unix)]
+    {
+        let link = dir.join("link.bin");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        if strict(None) {
+            let err = sha256_file(&link).unwrap_err();
+            assert_eq!(err.name(), UNSAFE_PATH);
+        } else {
+            assert_eq!(sha256_file(&link).unwrap(), sha256(b"hello"));
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn open_directory_rejects_traversal_parts() {
+    for bad in ["..", "a/b", ""] {
+        let err = open_directory(&[bad], None, None, None).unwrap_err();
+        assert_eq!(err.name(), UNSAFE_PATH, "part {bad:?}");
     }
 }
