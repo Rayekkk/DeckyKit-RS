@@ -13,12 +13,14 @@ publish = false
 
 # lower bounds: the versions it is tested with
 [dependencies]
-serde = { version = "1.0.230", default-features = false }
 serde_json = { version = "1.0.157", default-features = false, features = ["std", "preserve_order"] }
 tokio = { version = "1.54", default-features = false, features = ["rt", "macros", "net", "io-util", "sync", "signal", "time"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2.191", default-features = false }
+
+[dev-dependencies]
+serde = { version = "1.0.230", default-features = false }
 
 [lints]
 workspace = true
