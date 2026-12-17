@@ -127,6 +127,39 @@ fn a_folder_shared_by_two_apps_keeps_its_files_until_the_last_one() {
 }
 
 #[test]
+fn a_shared_file_updated_for_one_app_is_still_the_plugins_for_the_other() {
+    let mut g = game();
+    let folder = g.dir.join("game").to_string_lossy().into_owned();
+    g.record.add("621", json!({"target_dir": folder})).unwrap();
+    g.record.place("620", "dxgi.dll", b"v1").unwrap();
+    g.record.place("621", "dxgi.dll", b"v2").unwrap();
+    assert_eq!(
+        g.record.take_back("621", "dxgi.dll").unwrap(),
+        Taken::Shared
+    );
+    g.record.forget("621").unwrap();
+    let mut record = g.on_disk();
+    assert_eq!(record.take_back("620", "dxgi.dll").unwrap(), Taken::Removed);
+    assert!(!g.file("dxgi.dll").exists());
+}
+
+#[test]
+fn an_app_without_the_file_is_not_given_one_by_the_app_it_shares_a_folder_with() {
+    let mut g = game();
+    let folder = g.dir.join("game").to_string_lossy().into_owned();
+    g.record.add("621", json!({"target_dir": folder})).unwrap();
+    g.record.place("620", "dxgi.dll", b"ours").unwrap();
+    assert_eq!(
+        g.record.take_back("621", "dxgi.dll").unwrap(),
+        Taken::NotOurs
+    );
+    assert_eq!(
+        g.record.take_back("620", "dxgi.dll").unwrap(),
+        Taken::Removed
+    );
+}
+
+#[test]
 fn a_damaged_record_refuses_every_change() {
     let g = game();
     let path = g.dir.join("installed.json");

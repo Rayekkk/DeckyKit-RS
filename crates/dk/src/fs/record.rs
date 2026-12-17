@@ -299,6 +299,10 @@ impl Record {
             .iter()
             .flat_map(|other| self.hashes(other, name))
             .collect();
+        // every entry that has this file learns the new content: the last one to take it back has to know it
+        let mut owners = self.sharing(key);
+        owners.retain(|other| !self.hashes(other, name).is_empty());
+        owners.push(key.to_owned());
         // the plugin's file now in the folder, if any: it stays recorded whatever this write does
         let mut present = None;
         match std::fs::symlink_metadata(&target) {
@@ -332,16 +336,21 @@ impl Record {
                         format!("{name} is there already and is not the plugin's"),
                     ));
                 }
-                present = Some(there).filter(|t| known.contains(t));
+                present = Some(there);
             }
         }
         // recorded before it exists: a kill from here on leaves a file the record knows. The file there now (also
         // one a killed write left as `pending`) becomes `files` first, so replacing `pending` never forgets it.
         self.commit(|r| {
-            if let Some(there) = present.clone() {
-                r.set(key, "files", name, Some(there));
+            for owner in &owners {
+                if let Some(there) = present
+                    .clone()
+                    .filter(|t| r.hashes(owner, name).contains(t))
+                {
+                    r.set(owner, "files", name, Some(there));
+                }
+                r.set(owner, "pending", name, Some(sha.clone()));
             }
-            r.set(key, "pending", name, Some(sha.clone()));
         })?;
         let options = WriteOptions {
             no_links: Some(true),
@@ -352,13 +361,20 @@ impl Record {
             // an error after the rename (a failed cleanup) still left the new file: then it stays recorded
             let landed = super::sha256_file(&target).is_ok_and(|t| t == sha);
             if super::fault::may_clean() && !landed {
-                let _ = self.commit(|r| r.set(key, "pending", name, None)); // still safe if this save fails
+                // still safe if this save fails
+                let _ = self.commit(|r| {
+                    for owner in &owners {
+                        r.set(owner, "pending", name, None);
+                    }
+                });
             }
             return Err(e);
         }
         self.commit(|r| {
-            r.set(key, "files", name, Some(sha.clone()));
-            r.set(key, "pending", name, None);
+            for owner in &owners {
+                r.set(owner, "files", name, Some(sha.clone()));
+                r.set(owner, "pending", name, None);
+            }
         })?;
         Ok(Placed::Written)
     }
