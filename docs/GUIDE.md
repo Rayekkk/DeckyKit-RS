@@ -187,8 +187,8 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
 - DeckyLS, DeckyVibranceHDR, FSR4Injector, DeckyReshade, DeckyEQ and SpotiDeck build from a tag, pass
   `plugin-checks.yml` on GitHub and behave like their last Python versions in `tools/compare`. DeckyEQ's audio stage
   passes its tests on GitHub's ARM runner; no backend has run on an ARM console.
-- On a Legion Go 2 with Decky Loader 3.3.1 only DeckyLS ran, on the code before 0.2.0. `plugin-release.yml` has not made a
-  release yet.
+- On a Legion Go 2, FSR4Injector built from 0.4.0 ran on SteamOS 3.9.8 with Decky Loader 4.0.0, and DeckyLS ran on Decky
+  Loader 3.3.1 on the code before 0.2.0. `plugin-release.yml` has not made a release yet.
 
 ## How it works
 
