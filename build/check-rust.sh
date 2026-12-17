@@ -22,8 +22,9 @@ cargo fmt --all -- --check >/dev/null || failed+=("cargo fmt (run: cargo fmt --a
 cargo clippy --all-targets --locked -q --target $musl -- -D warnings || failed+=("clippy (Linux)")
 [ $windows = 1 ] && { cargo clippy --all-targets --locked -q -- -D warnings || failed+=("clippy (Windows)"); }
 
-# <<<, not a pipe: with pipefail, grep -q closing the pipe early would turn a failure in a long output into a pass
-passed() { grep -E "test result|panicked" <<<"$1"; ! grep -qE "test result: FAILED|panicked|^error(\[|:)" <<<"$1"; }
+# A result is needed: a test program that crashed prints none. <<<, not a pipe: with pipefail, grep -q closing the pipe
+# early would turn a failure in a long output into a pass.
+passed() { grep -E "test result|panicked" <<<"$1"; grep -q "test result: ok" <<<"$1" && ! grep -qE "test result: FAILED|panicked|^error(\[|:)" <<<"$1"; }
 if [ $windows = 0 ]; then
     out=$(cargo test --workspace --locked 2>&1)
     passed "$out" || failed+=("tests (Linux)")
@@ -33,8 +34,11 @@ if [ $windows = 0 ]; then
     elif command -v sudo >/dev/null && sudo -n true 2>/dev/null; then
         list=$(cargo test --workspace --locked --no-run --message-format=json 2>/dev/null \
             | grep -o '"executable":"[^"]*"' | sed -e 's/"executable":"//' -e 's/"$//' | grep -E -- '-[0-9a-f]{16}$')
-        out=$(for t in $list; do sudo -n env UNPRIVILEGED_UID="$(id -u)" "$t" --ignored owners 2>&1; done)
-        passed "$out" || failed+=("owners (root)")
+        [ -n "$list" ] || failed+=("owners (root): no test binaries built")
+        for t in $list; do
+            out=$(sudo -n env UNPRIVILEGED_UID="$(id -u)" "$t" --ignored owners 2>&1)
+            passed "$out" || failed+=("owners (root): $(basename "$t")")
+        done
     fi
 else
     out=$(cargo test --workspace --locked 2>&1)
@@ -51,10 +55,9 @@ else
     user=$(MSYS_NO_PATHCONV=1 wsl.exe -e id -u | tr -d '\r')
     owners=$(MSYS_NO_PATHCONV=1 wsl.exe -u root -e env UNPRIVILEGED_UID="$user" \
         bash -c 'ok=0; while IFS= read -r t; do r=$("$t" --ignored owners 2>&1 | grep -E "test result|panicked");
-                 echo "root $(basename "$t"): $r"; echo "$r" | grep -q "test result: ok" || ok=1; done; exit $ok' < "$list")
+                 echo "root $(basename "$t"): $r"; echo "$r" | grep -q "test result: ok" || ok=1; done; exit $ok' < "$list") \
+        || failed+=("owners (root, WSL)")
     echo "$owners"
-    grep -q "root" <<<"$owners" || failed+=("owners (root, WSL): nothing ran")
-    grep -qE "FAILED|panicked" <<<"$owners" && failed+=("owners (root, WSL)")
     rm -f "$list"
 fi
 
