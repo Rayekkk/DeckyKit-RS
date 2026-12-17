@@ -896,7 +896,7 @@ pub enum Status {
     Ok,
     /// No file (or Decky's empty one) and no copy: the default.
     Missing,
-    /// The file was damaged or missing and its good copy was put back.
+    /// The file was damaged or missing: the value is its good copy's, put back unless `detail` says why not.
     Recovered,
     /// Damaged with no good copy, or missing beside a damaged copy: the default, the file left as it is.
     Lost,
@@ -1017,7 +1017,8 @@ fn stamp() -> String {
 }
 
 /// `Loaded(value, status, detail, kept)` of a store (see the module's guarantees). An I/O error (EACCES, EIO,
-/// `UnsafePath`...) is returned and nothing is touched: the problem may pass, the content may be fine.
+/// `UnsafePath`...) is returned and nothing is touched: the problem may pass, the content may be fine. A last-good copy
+/// that was read counts also when it cannot be put back (a full disk): the value is the copy's, `detail` says why.
 pub fn load_json(path: &Path, default: Value, options: &Json) -> Result<Loaded, Error> {
     let mut options = *options;
     if options.secret {
@@ -1106,8 +1107,12 @@ pub fn load_json(path: &Path, default: Value, options: &Json) -> Result<Loaded, 
     }
     // the damaged bytes are saved first: the caller's next write replaces the file
     let kept = match &raw {
-        Some(data) if !blank(data) && !options.secret => keep_damaged(path, data, no_links)?,
-        _ => String::new(),
+        Some(data) if !blank(data) && !options.secret => keep_damaged(path, data, no_links),
+        _ => Ok(String::new()),
+    };
+    let (kept, unkept) = match kept {
+        Err(e) if good.is_some() => (String::new(), Some(e)), // then the damaged file stays where it is
+        kept => (kept?, None),
     };
     let note = if kept.is_empty() {
         String::new()
@@ -1123,7 +1128,7 @@ pub fn load_json(path: &Path, default: Value, options: &Json) -> Result<Loaded, 
             kept,
         });
     };
-    let detail = format!(
+    let mut detail = format!(
         "{}{note}",
         if missing {
             "the file was missing"
@@ -1138,7 +1143,17 @@ pub fn load_json(path: &Path, default: Value, options: &Json) -> Result<Loaded, 
         no_links,
         ..Default::default()
     };
-    write_atomic(path, Content::Bytes(&data), &options)?; // one atomic step: never a moment without the file
+    // one atomic step: never a moment without the file
+    let put_back = match unkept {
+        Some(e) => Err(e),
+        None => write_atomic(path, Content::Bytes(&data), &options),
+    };
+    if let Err(e) = put_back {
+        detail = format!(
+            "{detail}; the last-good copy is used but not put back: {}",
+            e.shown()
+        );
+    }
     Ok(Loaded {
         value,
         status: Status::Recovered,

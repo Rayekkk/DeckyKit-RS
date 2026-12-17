@@ -262,6 +262,39 @@ fn a_missing_file_beside_a_good_copy_is_restored() {
 }
 
 #[test]
+fn a_full_disk_at_the_recovery_never_loses_the_good_copy() {
+    let defaults = json!({"v": 0}).as_object().unwrap().clone();
+    for damaged in [Some(&b"{\"v\": 3"[..]), None] {
+        let dir = TempDir::new();
+        let path = dir.join("settings.json");
+        write_json(&path, &json!({"v": 1}), &Json::default()).unwrap();
+        match damaged {
+            Some(data) => write(&path, data),
+            None => std::fs::remove_file(&path).unwrap(),
+        }
+        fault::fail_after_bytes(0, 28); // ENOSPC
+        let loaded = load_settings(&path, &defaults);
+        fault::clear();
+        assert_eq!(
+            (&loaded.value, loaded.status),
+            (&json!({"v": 1}), Status::Recovered)
+        );
+        assert!(loaded.detail.contains("not put back"), "{}", loaded.detail);
+        assert_eq!(
+            std::fs::read(&path).ok().as_deref(),
+            damaged,
+            "left as it was"
+        );
+        let again = load_settings(&path, &defaults); // there is space again
+        assert_eq!(
+            (&again.value, again.status),
+            (&json!({"v": 1}), Status::Recovered)
+        );
+        assert_eq!(load_settings(&path, &defaults).status, Status::Ok);
+    }
+}
+
+#[test]
 fn a_damaged_file_without_a_good_copy_stays_and_is_reported_lost() {
     let dir = TempDir::new();
     let path = dir.join("settings.json");
