@@ -68,7 +68,7 @@ shim's `drl-plugin-*` socket folders), so an update from a build with `drl-plugi
 (`"decky_reloaded": {"backend": {"x86_64": "bin/backend-x86_64", ...} }`), starts that program, passes the panel's
 calls and the program's events, and tells it when the plugin stops or is uninstalled. It also works around Decky's
 plugin socket spinning at EOF (SteamDeckHomebrew/decky-loader#975), so the stop and uninstall hooks run before
-Decky's SIGKILL.
+Decky's SIGKILL. When Decky itself crashed or was killed, the shim stops the plugin, so the next start is not blocked.
 
 ### The npm package
 
@@ -137,7 +137,7 @@ on: { push: {}, pull_request: {}, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   checks:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.3.2
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.4.0
 
 # .github/workflows/release.yml
 name: Release
@@ -145,7 +145,7 @@ on: { push: { tags: ["*.*.*"] } }
 permissions: { contents: read }
 jobs:
   release:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.3.2
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.4.0
     permissions: { contents: write, id-token: write, attestations: write }
 ```
 
@@ -179,7 +179,8 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
 - `tests/test_build.py` (the build scripts and the panel code on a fixture plugin with the package
   installed in its `node_modules`) on Windows, and `tests/check-copies.test.mjs`.
 - `tests/test_shim_contract.py`: the shim and an example backend under Decky Loader 3.3.1's own plugin code (calls,
-  errors, events, restart, stop, uninstall), in WSL and in CI.
+  errors, events, restart, stop, uninstall, a stop during the start, a killed Decky, a backend that ended), in WSL and
+  in CI.
 - Failure tests of `dk::fs` and `Record` at every step of a write (full disk, error, kill) and property tests of the
   Steam parsers and dates.
 - `tools/compare` tests in WSL and CI, with a whole run of its Python fixture against its Rust port.
