@@ -4,13 +4,27 @@
 
 ### 🐛 Fixed
 
-- Copy the new `shim/main.py`: an event sent while Decky stops the plugin held the stop up for 4 seconds, and at an
-  uninstall or update Decky killed the plugin after 5.
+**Backend** (copy the new `shim/main.py`)
+- An event sent while Decky stops the plugin held the stop up for 4 seconds, and at an uninstall or update Decky killed the
+  plugin after 5.
+- A call the backend had not read when it was killed never got an answer, and the next ones failed with "Connection reset by
+  peer".
+- After a reload or update in the middle of a copy in `spawn_blocking`, the new backend started before the old one had
+  finished. It now waits, at most 10 seconds longer than before.
+
+**Settings**
+- A damaged or missing file on a full disk gave the defaults, and the next save replaced the last-good copy with them.
+  `load_json` and `load_settings` now use the copy also when it cannot be put back.
+
+**Panel**
 - `errorText`, the update check and the store section show what went wrong when a plugin's backend stopped or raised an
   error. Decky sends such an error with an empty message, so they said "Unknown error" or "The update request failed".
+
+**Build**
 - `plugin-release.yml` runs the plugin's `scripts/ci-native.sh`, as `plugin-checks.yml` does. A plugin with its own native
   code could pass its checks and fail its release.
-- `build/check-rust.sh` could report failed tests as passed when they printed a lot (about 60 KB) after the failure.
+- `build/check-rust.sh` could report failed tests as passed when they printed a lot (about 60 KB) after the failure, and
+  tests run as root when the test program crashed or none ran.
 
 ## [0.4.0] - 2026-12-17
 

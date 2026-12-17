@@ -171,6 +171,44 @@ class ShimContract(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_a_backend_killed_with_a_call_unread_answers_it(self):
+        program = self.root / "dies.py"
+        program.write_text(f"#!{sys.executable}\n" + """import os, socket
+server = socket.socket(socket.AF_UNIX)
+server.bind(os.environ["DRL_PLUGIN_SOCKET"])
+server.listen()
+connection, _ = server.accept()
+connection.recv(1, socket.MSG_PEEK)  # the call is here and stays unread
+os._exit(1)
+""", encoding="utf-8")
+
+        async def run():
+            wrapper = self.plugin(program=program).start()
+            for _ in range(2):  # the call the program never read, and the next one
+                with self.assertRaisesRegex(Exception, "backend stopped"):
+                    await asyncio.wait_for(wrapper.execute_method("echo"), CALL)
+            await wrapper.stop()
+
+        asyncio.run(run())
+
+    def test_the_next_backend_waits_for_a_copy_of_the_earlier_one(self):
+        async def run(uninstall):
+            wrapper = self.plugin().start()
+            copy = asyncio.create_task(wrapper.execute_method("copy"))
+            await self.until(lambda: "copy starts" in self.steps())
+            await wrapper.stop(uninstall=uninstall)  # an update uninstalls too, which removes the lock's file
+            copy.cancel()
+            wrapper = self.installed().start()
+            self.assertEqual(await asyncio.wait_for(wrapper.execute_method("echo", 1), CALL), [1])
+            steps = self.steps()
+            self.assertEqual(steps.count("main"), 2)
+            self.assertLess(steps.index("copy ends"), len(steps) - 1 - steps[::-1].index("main"), steps)
+            await wrapper.stop()
+
+        for uninstall in (False, True):
+            with self.subTest(uninstall=uninstall):
+                asyncio.run(run(uninstall))
+
     def test_a_killed_decky_takes_the_plugin_with_it(self):
         self.plugin()
         # another process is the Decky that dies: it only starts the plugin and calls it once

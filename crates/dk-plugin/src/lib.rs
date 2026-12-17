@@ -30,7 +30,7 @@
 //! - in `{"lifecycle": "unload" | "uninstall", "id"?}` (the shim only): that step, then a reply to `id`, or `{}`;
 //! - SIGTERM or SIGINT: the unload step, the uninstall step when asked, exit 0. Under the shim the program also ends when
 //!   the shim's connection closes, or when the shim ended before it connected; a step it started still ends then,
-//!   within 10 s.
+//!   within 10 s. Work in `spawn_blocking` gets 10 s more; the process then ends in the middle of it.
 //!
 //! One backend of a plugin runs at a time: a new one waits for the lock of the one before (`/run/drl-plugin/<name>.lock`
 //! as root, else in the runtime folder) before its migration step; a stop, or its parent (the shim) ending, meanwhile ends
@@ -196,14 +196,24 @@ impl Plugin {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build();
-        let code = match runtime {
-            Ok(runtime) => tokio::task::LocalSet::new().block_on(&runtime, serve(self)),
+        let runtime = match runtime {
+            Ok(runtime) => runtime,
             Err(e) => {
                 error!("cannot start: {e}");
-                1
+                std::process::exit(1)
             }
         };
-        std::process::exit(code)
+        let end = tokio::task::LocalSet::new().block_on(&runtime, serve(self));
+        // nothing stops work in spawn_blocking (a copy into a game folder), so the next backend waits for it too: the
+        // lock is held until this process is gone
+        runtime.shutdown_timeout(FINISH);
+        if end.uninstalled
+            && let Some((_, lock)) = &end.instance
+        {
+            // the plugin is gone, so is its lock (Decky Loader keeps the data folder); removed while still held
+            let _ = std::fs::remove_file(lock);
+        }
+        std::process::exit(end.code)
     }
 
     /// Plugins run on Linux only; elsewhere this says so and ends.
@@ -272,8 +282,28 @@ impl State {
     }
 }
 
+/// How [`serve`] ended.
 #[cfg(unix)]
-async fn serve(plugin: Plugin) -> i32 {
+#[derive(Default)]
+struct End {
+    code: i32,
+    /// The lock on being the only backend, and its path.
+    instance: Option<(std::fs::File, PathBuf)>,
+    uninstalled: bool,
+}
+
+#[cfg(unix)]
+impl End {
+    fn failed() -> Self {
+        Self {
+            code: 1,
+            ..Self::default()
+        }
+    }
+}
+
+#[cfg(unix)]
+async fn serve(plugin: Plugin) -> End {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::signal::unix::{SignalKind, signal};
 
@@ -283,7 +313,7 @@ async fn serve(plugin: Plugin) -> i32 {
         Ok(listener) => listener,
         Err(e) => {
             error!("cannot serve {path:?}: {e}");
-            return 1;
+            return End::failed();
         }
     };
     let (Ok(mut term), Ok(mut int)) = (
@@ -291,7 +321,7 @@ async fn serve(plugin: Plugin) -> i32 {
         signal(SignalKind::interrupt()),
     ) else {
         error!("cannot wait for the loader's signals");
-        return 1;
+        return End::failed();
     };
     // calls wait in the socket's queue meanwhile; a stop meanwhile ends it before any step ran
     let parent = std::os::unix::process::parent_id();
@@ -311,7 +341,7 @@ async fn serve(plugin: Plugin) -> i32 {
     let Some(instance) = waited else {
         info!("stopped while waiting for the earlier backend");
         remove_socket(Path::new(&path));
-        return 0;
+        return End::default();
     };
     once(&plugin.migration).await;
     let main = plugin.main.clone();
@@ -397,13 +427,11 @@ async fn serve(plugin: Plugin) -> i32 {
         error!("the unload and uninstall steps did not end within {FINISH:?}");
     }
     remove_socket(Path::new(&path));
-    if state.uninstalling.get()
-        && let Some((_, lock)) = &instance
-    {
-        // the plugin is gone, so is its lock (Decky Loader keeps the data folder); removed while still held
-        let _ = std::fs::remove_file(lock);
+    End {
+        code: 0,
+        instance,
+        uninstalled: state.uninstalling.get(),
     }
-    0
 }
 
 /// Removes the socket, and the folder dk-plugin's `main.py` made for it on Decky Loader (`drl-plugin-*`, nobody else

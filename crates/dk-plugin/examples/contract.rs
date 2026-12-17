@@ -32,6 +32,15 @@ fn main() {
             emit("contract_event", args);
             Ok(json!(null))
         })
+        .method("copy", |_| async move {
+            let work = || {
+                note("copy starts");
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                note("copy ends");
+            };
+            tokio::task::spawn_blocking(work).await.expect("the copy");
+            Ok(json!(null))
+        })
         .method("restart", |_| async move {
             note("restart");
             restart()

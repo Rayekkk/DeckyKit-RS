@@ -130,7 +130,10 @@ class Plugin:
             process = await self._start()
             reader = await self._connect(process)
             if reader is not None:
-                await self._relay(reader)
+                try:
+                    await self._relay(reader)
+                except ConnectionError:
+                    pass  # how the connection of a killed program ends when it left a call unread
             code = await process.wait()
             self._ready.clear()
             for reply in self._pending.values():
