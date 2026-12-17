@@ -16,12 +16,13 @@ import { jsx as _jsx, Fragment as _Fragment, jsxs as _jsxs } from "react/jsx-run
 // the QAM's width and, with `onBack`, makes B go back one page (UI.md §2) instead of closing the menu; statusPlaceholder is never empty: a spinner while loading,
 // then the label, the error and "Try again"; detailsRows puts the actions above the facts, so the last row is an
 // always-enabled focusable field; confirmAction always has "Cancel" as its second button, a destructive action gets
-// Steam's warning, and Cancel or B runs onCancel; notify never throws (Steam's toaster may not be ready) and logs only
+// Steam's warning, and Cancel or B runs onCancel; openWindow closes a window that fails while drawing and says so (without it the error page replaces
+// Steam's whole screen); notify never throws (Steam's toaster may not be ready) and logs only
 // its title, never the text (it may hold a path), titles the toast with the module and keeps it 5 s when the text is longer than one sentence; staleNote says how old the shown
 // values are; colors are the one palette of every panel (UI.md §10), except the accent a plugin may keep as its own.
 // Deliberately not here: page state, polling and RPC (result.ts), i18n, plugin icons, Steam focus outside the panel.
 import { toaster } from "@decky/api";
-import { ButtonItem, ConfirmModal, Field, Focusable, PanelSection, PanelSectionRow, showModal, Spinner } from "@decky/ui";
+import { ButtonItem, ConfirmModal, ErrorBoundary, Field, Focusable, PanelSection, PanelSectionRow, showModal, Spinner } from "@decky/ui";
 import { Fragment, useEffect, useRef } from "react";
 /** The one palette of every panel and graph: no plugin writes its own hex colors. */
 export const colors = {
@@ -95,3 +96,21 @@ export const notify = (title, body) => {
         console.error(`[${title}] toast failed`); // Not the text: it may hold a path.
     }
 };
+function WindowFailed({ name, close }) {
+    useEffect(() => {
+        close?.();
+        notify(name, "This window could not be shown.");
+    }, []);
+    return null;
+}
+const WindowContent = ({ draw, close }) => draw(() => close?.());
+// @decky/ui types no props of Steam's boundary; `fallback` is drawn in place of content that threw.
+const Boundary = ErrorBoundary;
+/** What openWindow shows; Steam adds closeModal. Decky guards a plugin's panel this way, but not its windows. */
+export function GuardedWindow({ name, draw, closeModal }) {
+    const content = _jsx(WindowContent, { draw: draw, close: closeModal }); // its own component: draw() runs inside the boundary
+    return Boundary
+        ? _jsx(Boundary, { fallback: () => _jsx(WindowFailed, { name: name, close: closeModal }), children: content }) : content;
+}
+/** showModal for a window with content of the plugin's own (an editor, a wizard). `name` titles the toast if it fails. */
+export const openWindow = (name, draw, props) => showModal(_jsx(GuardedWindow, { name: name, draw: draw }), undefined, props);

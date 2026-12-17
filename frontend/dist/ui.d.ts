@@ -1,4 +1,4 @@
-import { ButtonItem } from "@decky/ui";
+import { ButtonItem, type ShowModalProps } from "@decky/ui";
 import { ComponentProps, ReactElement, ReactNode } from "react";
 /** The one palette of every panel and graph: no plugin writes its own hex colors. */
 export declare const colors: {
@@ -87,3 +87,11 @@ export declare const confirmAction: (title: string, description: ReactNode, ok: 
 }) => unknown;
 /** A toast titled with the module ("Fan Control", "DeckyEQ"); longer than one sentence stays 5 s. Never throws. */
 export declare const notify: (title: string, body: string) => void;
+/** What openWindow shows; Steam adds closeModal. Decky guards a plugin's panel this way, but not its windows. */
+export declare function GuardedWindow({ name, draw, closeModal }: {
+    name: string;
+    draw(close: () => void): ReactElement;
+    closeModal?(): void;
+}): import("react").JSX.Element;
+/** showModal for a window with content of the plugin's own (an editor, a wizard). `name` titles the toast if it fails. */
+export declare const openWindow: (name: string, draw: (close: () => void) => ReactElement, props?: ShowModalProps) => import("@decky/ui").ShowModalResult;

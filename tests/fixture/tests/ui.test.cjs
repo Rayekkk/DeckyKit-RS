@@ -128,6 +128,30 @@ test('confirmAction: the verb and Cancel, Steam\'s warning only when destructive
   assert.equal(shown.at(-1).props.strDescription, lines, 'a node description reaches the dialog as it is');
 });
 
+test('openWindow: a window that fails while drawing closes and says so, instead of replacing Steam\'s whole screen', () => {
+  const { h, x, shown, lastModalProps } = setup();
+  let closed = 0;
+  x.openWindow('Curve editor', close => ({ type: 'Editor', props: { close } }), { bNeverPopOut: true });
+  assert.equal(shown[0].type, 'ErrorBoundary');
+  same(lastModalProps(), { bNeverPopOut: true });
+  assert.equal(find(shown[0], 'Editor').type, 'Editor');
+  assert.equal(h.toasts.length, 0, 'nothing is said while it works');
+  // Steam hands closeModal to the window it shows.
+  const Window = x.GuardedWindow;
+  const drawn = h.render({ C: Window, p: { name: 'Curve editor', draw: close => ({ type: 'Editor', props: { close } }), closeModal: () => closed++ } });
+  find(drawn, 'Editor').props.close();
+  assert.equal(closed, 1, 'the window can close itself');
+  const failed = drawn.props.fallback;
+  const error = console.error;
+  console.error = () => {};
+  try { h.render({ C: () => failed(new Error('undefined component')), p: {} }); } finally { console.error = error; }
+  assert.equal(closed, 2);
+  same(h.toasts, [{ title: 'Curve editor', body: 'This window could not be shown.' }]);
+  const bare = setup({ ErrorBoundary: undefined });
+  bare.x.openWindow('Curve editor', () => ({ type: 'Editor', props: {} }));
+  assert.ok(find(bare.shown[0], 'Editor'), 'still opens on a Decky without the boundary');
+});
+
 test('notify titles the toast with the module, keeps longer text 5 s and never throws', () => {
   const { h, x } = setup();
   x.notify('Fan Control', 'Curve saved.');

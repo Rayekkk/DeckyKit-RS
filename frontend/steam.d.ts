@@ -59,6 +59,10 @@ declare const SteamClient: {
     /** @deprecated Gone from Steam's September 2025 beta (fails silently): use SteamSleepManager, keep this as a fallback. */
     RegisterForOnResumeFromSuspend?(callback: () => void): SteamUnregister;
   };
+  User?: {
+    /** Sent in steps on every wake from suspend, also with no game running (Steam of December 2026). */
+    RegisterForResumeSuspendedGamesProgress?(callback: () => void): SteamUnregister;
+  };
 };
 
 /** The same globals read through window, where a test host or an older Steam build may lack them. */

@@ -5,17 +5,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { harness, settle } = require('./frontend_harness.cjs');
 
-function setup({ sleepManager, found, legacy, router = { MainRunningApp: { appid: 7 } } } = {}) {
+function setup({ sleepManager, found, legacy, progress, sessions, classes = { SliderTrack: 'track_x1' },
+  router = { MainRunningApp: { appid: 7 } } } = {}) {
   const steam = { lifetime: null, released: 0 };
   const globals = {
     SteamClient: {
-      GameSessions: { RegisterForAppLifetimeNotifications(fn) { steam.lifetime = fn; return { unregister() { steam.released++; } }; } },
+      GameSessions: sessions ?? { RegisterForAppLifetimeNotifications(fn) { steam.lifetime = fn; return { unregister() { steam.released++; } }; } },
       ...(legacy ? { System: { RegisterForOnResumeFromSuspend: legacy } } : {}),
+      ...(progress ? { User: { RegisterForResumeSuspendedGamesProgress: progress } } : {}),
     },
     ...(sleepManager ? { SleepManager: sleepManager } : {}),
   };
   const ui = { Router: router, findModuleExport: pick => (found && pick(found) ? found : undefined),
-    gamepadSliderClasses: { SliderTrack: 'track_x1' } };
+    gamepadSliderClasses: classes };
   // No component here: the harness wants a function to name, and nothing is rendered.
   const h = harness({ entry: 'node_modules/@rayek/deckykit/frontend/dist/steamInternals.js', component: 'runningApp', ui, globals });
   const client = () => {
@@ -34,6 +36,8 @@ function warnings(run) {
 
 test('SLIDER_TRACK is Steam\'s class name even without it in the types', () => {
   assert.equal(setup().x.SLIDER_TRACK, 'track_x1');
+  assert.equal(setup({ classes: { SliderControl: 'x' } }).x.SLIDER_TRACK, 'SliderTrack', 'a fixed name since Steam of December 2026');
+  assert.equal(setup({ classes: null }).x.SLIDER_TRACK, 'SliderTrack', 'the module still loads without the class map');
 });
 
 test('runningApp never throws: null without an app or a router', () => {
@@ -77,6 +81,36 @@ test('one watch for all clients: now, every 2 s, after a lifetime event and on r
   assert.deepEqual([c.resumes, c.apps.length], [0, 1], 'stale registrations reach nobody, also a new watch\'s client');
   resume();
   assert.equal(c.resumes, 1, 'the new registration does');
+});
+
+test('resume: without a SleepManager, the progress of resumed games counts once per wake', async () => {
+  let progress = null, released = 0;
+  const { h, x, client } = setup({ progress: fn => { progress = fn; return { unregister() { released++; } }; } });
+  const a = client();
+  let off;
+  assert.deepEqual(warnings(() => { off = x.watchRunningApp('dk', a); }), []);
+  h.advance(60000); await settle();
+  progress(); progress(); h.advance(3000); progress();
+  assert.equal(a.resumes, 1, 'Steam reports several steps of one wake');
+  h.advance(60000); progress();
+  assert.equal(a.resumes, 2, 'the next wake counts again');
+  off();
+  assert.equal(released, 1);
+});
+
+test('onAppLifetime: passes the event on, releases either kind of registration, never throws without Steam', () => {
+  const { x, steam } = setup();
+  const seen = [];
+  const off = x.onAppLifetime('dk', n => seen.push(n.unAppID));
+  steam.lifetime({ unAppID: 7 });
+  assert.deepEqual(seen, [7]);
+  off();
+  assert.equal(steam.released, 1);
+  for (const sessions of [{}, { RegisterForAppLifetimeNotifications() { throw new Error('gone'); } }]) {
+    const broken = setup({ sessions }).x;
+    const said = warnings(() => broken.onAppLifetime('dk', () => {})());
+    assert.deepEqual(said, ['[dk] game_watcher.app_notifications_unavailable']);
+  }
 });
 
 test('resume: SleepManager found among the exports, else the legacy call, else said in the console', () => {

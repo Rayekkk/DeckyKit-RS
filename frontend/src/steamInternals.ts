@@ -5,17 +5,17 @@
 // SleepManager with the legacy call as a fallback), their RGB sliders (Steam's SliderTrack class).
 // Steam client internals that are not Decky's API, in one place: after a Steam update breaks one of them, fix it here
 // and release DeckyKit-RS. Types are in steam.d.ts.
-// Guarantees: watchRunningApp feeds every client the foreground app now, every 2 s, after app lifetime events and
+// Guarantees: importing this file never throws, whatever Steam lacks; watchRunningApp feeds every client the foreground app now, every 2 s, after app lifetime events and
 // on resume from suspend, with one timer and one set of Steam subscriptions for all clients, all released when the
-// last client leaves; runningApp never throws (null when nothing runs or the router is missing); a missing resume
+// last client leaves; onAppLifetime never throws and says in the console when Steam has no such event; runningApp never throws (null when nothing runs or the router is missing); a missing resume
 // notification is said in the console once per start instead of failing silently; a Steam registration answered
 // with an object or a function is unsubscribed either way.
 // Deliberately not here: what a client does with the app (gating, RPC), Steam APIs typed in steam.d.ts that a plugin
 // calls once (launch options, store URLs).
 import { findModuleExport, gamepadSliderClasses, Router } from "@decky/ui";
 
-/** Steam's slider track class. @decky/ui 5 dropped it from its types; Steam still has it (Decky 3.3.1, 2026-12-08). */
-export const SLIDER_TRACK = (gamepadSliderClasses as Record<string, string>).SliderTrack;
+/** Steam's slider track class: a generated name in older clients, the plain `SliderTrack` since December 2026. */
+export const SLIDER_TRACK = (gamepadSliderClasses as Record<string, string> | undefined)?.SliderTrack ?? "SliderTrack";
 
 export type RunningApp = { appid: string | number; display_name?: string };
 /** A module fed by the game watcher; it keeps its own state, gating and RPC. */
@@ -50,6 +50,21 @@ const asUnsub = (reg: SteamUnregister | null | undefined): (() => void) | null =
   return null;
 };
 
+/** A game or app started or ended. Returns the unsubscribe; without the event in this Steam, a function that does nothing. */
+export function onAppLifetime(log: string, handler: (n: SteamAppLifetimeNotification) => void): () => void {
+  try {
+    const unsub = asUnsub(window.SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(handler));
+    if (unsub) return unsub;
+  } catch {
+    /* said below */
+  }
+  console.warn(`[${log}] game_watcher.app_notifications_unavailable`);
+  return () => {};
+}
+
+/** Steam reports one wake in several steps; those this close together are the same one. */
+const ONE_WAKE_MS = 10_000;
+
 /**
  * Subscribe to resume-from-suspend. Returns an unsubscribe function, or null
  * when the client offers no way to hear about it.
@@ -59,7 +74,9 @@ const asUnsub = (reg: SteamUnregister | null | undefined): (() => void) | null =
  * silently did nothing - confirmed on the device, where two suspend cycles
  * produced no callback and no error. The replacement lives on a SleepManager
  * module, reachable either as a global or through the webpack exports; the
- * legacy call stays as a fallback for older clients.
+ * legacy call stays as a fallback for older clients. Since December 2026 the
+ * client is built from ES modules and exports neither: what is left is the
+ * progress of resumed games, sent on every wake, also with no game running.
  */
 function onResumeFromSuspend(log: string, handler: () => void): (() => void) | null {
   const isSleepManager = (e: unknown) => {
@@ -84,6 +101,19 @@ function onResumeFromSuspend(log: string, handler: () => void): (() => void) | n
     console.warn(`[${log}] game_watcher.legacy_resume_registration_failed`);
   }
 
+  try {
+    let last = -Infinity;
+    const unsub = asUnsub(window.SteamClient?.User?.RegisterForResumeSuspendedGamesProgress?.(() => {
+      const now = Date.now();
+      if (now - last < ONE_WAKE_MS) return;
+      last = now;
+      handler();
+    }));
+    if (unsub) return unsub;
+  } catch (e) {
+    console.warn(`[${log}] game_watcher.resume_progress_registration_failed`);
+  }
+
   // Said out loud rather than swallowed: this going quiet again is exactly how
   // the previous registration rotted unnoticed.
   console.warn(`[${log}] no resume-from-suspend notification available; `
@@ -94,21 +124,15 @@ function onResumeFromSuspend(log: string, handler: () => void): (() => void) | n
 function startGameWatch(log: string) {
   const generation = ++gameGeneration;
   const live = () => generation === gameGeneration;
-  try {
-    const reg = window.SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(() => {
-      if (!live()) return;
-      // Router.MainRunningApp lags the notification slightly.
-      const timer = setTimeout(() => {
-        lateChecks.delete(timer);
-        if (live()) void checkRunningApp();
-      }, 300);
-      lateChecks.add(timer);
-    });
-    const unsub = asUnsub(reg);
-    if (unsub) gameUnsubs.push(unsub);
-  } catch (e) {
-    console.warn(`[${log}] game_watcher.app_notifications_unavailable`);
-  }
+  gameUnsubs.push(onAppLifetime(log, () => {
+    if (!live()) return;
+    // Router.MainRunningApp lags the notification slightly.
+    const timer = setTimeout(() => {
+      lateChecks.delete(timer);
+      if (live()) void checkRunningApp();
+    }, 300);
+    lateChecks.add(timer);
+  }));
   // Decky has no backend resume hook, so this notification is the only way to
   // restore SMU limits and controller settings before the backend loops notice.
   const offResume = onResumeFromSuspend(log, () => {
