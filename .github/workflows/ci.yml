@@ -1,5 +1,5 @@
 # DeckyKit-RS's own checks, on Linux as on SteamOS: the crates (build/check-rust.sh: fmt, clippy -D warnings, every
-# test, also the root-only ones, aarch64), cargo deny, the compiled frontend equal to its source, and
+# test, also the root-only ones, aarch64), cargo deny, shellcheck and actionlint, the compiled frontend equal to its source, and
 # the guarantee tests of the build scripts, the copy check and the panel code (tests/), and the comparison tools
 # (tools/compare), and the shim under Decky Loader's own code at the oldest supported version.
 # Same rules as plugin-checks.yml: actions pinned by commit SHA, read-only token, no credentials kept, locked
@@ -123,6 +123,34 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Licences, advisories, bans and sources
         run: cargo deny --locked check
+
+  lint:
+    name: Shell scripts and workflows (shellcheck, actionlint)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install shellcheck and actionlint (their release binaries, pinned by SHA-256)
+        env:
+          SHELLCHECK: 0.12.0
+          SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+          ACTIONLINT: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          mkdir "$RUNNER_TEMP/lint"
+          cd "$RUNNER_TEMP/lint"
+          curl -fsSL --retry 3 -o shellcheck.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK/shellcheck-v$SHELLCHECK.linux.x86_64.tar.xz"
+          curl -fsSL --retry 3 -o actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT/actionlint_${ACTIONLINT}_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$SHELLCHECK_SHA256" shellcheck.tar.xz "$ACTIONLINT_SHA256" actionlint.tar.gz | sha256sum -c
+          tar -xJf shellcheck.tar.xz --strip-components=1 "shellcheck-v$SHELLCHECK/shellcheck"
+          tar -xzf actionlint.tar.gz actionlint
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Shell scripts
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck --severity=warning
+      - name: Workflows, also the template's, with shellcheck on their run steps
+        run: actionlint .github/workflows/*.yml template/.github/workflows/*.yml
 
   package:
     name: npm package and build scripts (Node.js 24, Python 3.14)
