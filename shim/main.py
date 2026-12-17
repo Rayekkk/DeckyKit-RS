@@ -166,7 +166,10 @@ class Plugin:
                 else:
                     reply.set_exception(RuntimeError(message["res"]))
             elif message.get("type") == 2:
-                await decky.emit(message["event"], *message["args"])
+                try:
+                    await decky.emit(message["event"], *message["args"])
+                except ConnectionError:
+                    pass  # Decky stops the plugin and reads no more events; the stop still needs the answers
 
     async def _lifecycle(self, step):
         if self._ready.is_set():

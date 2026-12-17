@@ -4,6 +4,8 @@
 
 ### 🐛 Fixed
 
+- Copy the new `shim/main.py`: an event sent while Decky stops the plugin held the stop up for 4 seconds, and at an
+  uninstall or update Decky killed the plugin after 5.
 - `errorText`, the update check and the store section show what went wrong when a plugin's backend stopped or raised an
   error. Decky sends such an error with an empty message, so they said "Unknown error" or "The update request failed".
 - `plugin-release.yml` runs the plugin's `scripts/ci-native.sh`, as `plugin-checks.yml` does. A plugin with its own native

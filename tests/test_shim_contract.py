@@ -125,7 +125,9 @@ class ShimContract(unittest.TestCase):
         async def run():
             wrapper = self.plugin().start()
             await asyncio.wait_for(wrapper.execute_method("echo"), CALL)
+            started = time.monotonic()
             await wrapper.stop()
+            self.assertLess(time.monotonic() - started, 3, "an event nobody reads any more held the stop up")
             await self.until(lambda: "unload" in self.steps())
             await asyncio.sleep(0.5)
             self.assertNotIn("uninstall", self.steps())

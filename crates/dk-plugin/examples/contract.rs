@@ -37,7 +37,13 @@ fn main() {
             restart()
         })
         .on_main(|| async { note("main") })
-        .on_unload(|| async { note("unload") })
+        .on_unload(|| async {
+            for _ in 0..5 {
+                emit("contract_event", vec![json!("unload")]); // Decky no longer reads them
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            note("unload")
+        })
         .on_uninstall(|| async { note("uninstall") })
         .run()
 }
