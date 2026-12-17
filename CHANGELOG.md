@@ -10,6 +10,7 @@
   error. Decky sends such an error with an empty message, so they said "Unknown error" or "The update request failed".
 - `plugin-release.yml` runs the plugin's `scripts/ci-native.sh`, as `plugin-checks.yml` does. A plugin with its own native
   code could pass its checks and fail its release.
+- `build/check-rust.sh` could report failed tests as passed when they printed a lot (about 60 KB) after the failure.
 
 ## [0.4.0] - 2026-12-17
 

@@ -12,7 +12,7 @@
 set -uo pipefail
 root="${1:-backend}"
 [ -f "$root/Cargo.toml" ] || { echo "FAIL: no $root/Cargo.toml"; exit 1; }
-cd "$root"
+cd "$root" || exit 1
 musl=x86_64-unknown-linux-musl
 failed=()
 windows=0
@@ -22,7 +22,8 @@ cargo fmt --all -- --check >/dev/null || failed+=("cargo fmt (run: cargo fmt --a
 cargo clippy --all-targets --locked -q --target $musl -- -D warnings || failed+=("clippy (Linux)")
 [ $windows = 1 ] && { cargo clippy --all-targets --locked -q -- -D warnings || failed+=("clippy (Windows)"); }
 
-passed() { echo "$1" | grep -E "test result|panicked"; ! echo "$1" | grep -qE "test result: FAILED|panicked|^error(\[|:)"; }
+# <<<, not a pipe: with pipefail, grep -q closing the pipe early would turn a failure in a long output into a pass
+passed() { grep -E "test result|panicked" <<<"$1"; ! grep -qE "test result: FAILED|panicked|^error(\[|:)" <<<"$1"; }
 if [ $windows = 0 ]; then
     out=$(cargo test --workspace --locked 2>&1)
     passed "$out" || failed+=("tests (Linux)")
@@ -52,8 +53,8 @@ else
         bash -c 'ok=0; while IFS= read -r t; do r=$("$t" --ignored owners 2>&1 | grep -E "test result|panicked");
                  echo "root $(basename "$t"): $r"; echo "$r" | grep -q "test result: ok" || ok=1; done; exit $ok' < "$list")
     echo "$owners"
-    echo "$owners" | grep -q "root" || failed+=("owners (root, WSL): nothing ran")
-    echo "$owners" | grep -qE "FAILED|panicked" && failed+=("owners (root, WSL)")
+    grep -q "root" <<<"$owners" || failed+=("owners (root, WSL): nothing ran")
+    grep -qE "FAILED|panicked" <<<"$owners" && failed+=("owners (root, WSL)")
     rm -f "$list"
 fi
 
@@ -63,7 +64,7 @@ if [ ! -f "$manifest" ] || grep -q '"aarch64"' "$manifest"; then
     cargo build --workspace --locked --release -q --target aarch64-unknown-linux-musl || failed+=("build (aarch64)")
 fi
 if command -v cargo-deny >/dev/null; then
-    cargo deny --locked check 2>&1 | tail -1 | grep -q "advisories ok, bans ok, licenses ok, sources ok" || failed+=("cargo deny")
+    grep -q "advisories ok, bans ok, licenses ok, sources ok" <<<"$(cargo deny --locked check 2>&1 | tail -1)" || failed+=("cargo deny")
 else
     echo "cargo deny not installed: skipped (cargo install cargo-deny --locked; CI runs it)"
 fi
