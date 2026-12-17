@@ -1,5 +1,25 @@
 # Changelog
 
+## [Unreleased]
+
+### 🐛 Fixed
+
+**Backend** (copy the new `shim/main.py`)
+- After Decky crashed or was killed, the plugin's old backend stayed and blocked every new one until the device restarted.
+- Stopping a plugin right after its start could leave a backend that blocked the next ones in the same way.
+- Calls to a backend that stopped fail at once and say to restart Decky. They used to wait 10 seconds and fail without a
+  message.
+- An error about the lock file no longer writes the user's home folder to the log.
+
+**Game folders**
+- `Record`: when two apps share a folder and the plugin's file was updated for only one of them, turning both off left the
+  file in the game.
+
+### 🗑️ Removed
+
+- **Breaking:** `dk_plugin::Settings`. No plugin used it and it kept no last-good copy; use `dk::fs::load_settings` and
+  `dk::fs::write_json`.
+
 ## [0.3.2] - 2026-12-17
 
 ### ✨ Added

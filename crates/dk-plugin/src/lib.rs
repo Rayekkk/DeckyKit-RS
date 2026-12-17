@@ -29,7 +29,8 @@
 //! - in `{"uninstall": bool, "confirm"?}`: the uninstall step runs at the stop; `{}` back with `confirm`;
 //! - in `{"lifecycle": "unload" | "uninstall", "id"?}` (the shim only): that step, then a reply to `id`, or `{}`;
 //! - SIGTERM or SIGINT: the unload step, the uninstall step when asked, exit 0. Under the shim the program also ends when
-//!   the shim's connection closes; a step it started still ends then, within 10 s.
+//!   the shim's connection closes, or when the shim ended before it connected; a step it started still ends then,
+//!   within 10 s.
 //!
 //! One backend of a plugin runs at a time: a new one waits for the lock of the one before (`/run/drl-plugin/<name>.lock`
 //! as root, else in the runtime folder) before its migration step; a stop, or its parent (the shim) ending, meanwhile ends
@@ -300,11 +301,12 @@ async fn serve(plugin: Plugin) -> i32 {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         }
     };
+    tokio::pin!(orphaned);
     let waited = tokio::select! {
         instance = single_instance() => Some(instance),
         _ = term.recv() => None,
         _ = int.recv() => None,
-        () = orphaned => None,
+        () = &mut orphaned => None,
     };
     let Some(instance) = waited else {
         info!("stopped while waiting for the earlier backend");
@@ -330,7 +332,12 @@ async fn serve(plugin: Plugin) -> i32 {
     let (shim_gone, mut gone) = mpsc::unbounded_channel::<()>();
     let mut first = true;
     loop {
+        let unconnected = first && !available();
         tokio::select! {
+            biased; // a connection waiting in the queue counts before the shim that made it is missed
+            _ = term.recv() => break,
+            _ = int.recv() => break,
+            _ = gone.recv() => break,
             accepted = listener.accept() => {
                 let Ok((stream, _)) = accepted else {
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -338,7 +345,7 @@ async fn serve(plugin: Plugin) -> i32 {
                 };
                 let (plugin, state) = (plugin.clone(), state.clone());
                 // under Decky Loader the shim's connection is the first and only one: when it closes, the shim is gone
-                let shim_gone = (first && !available()).then(|| shim_gone.clone());
+                let shim_gone = unconnected.then(|| shim_gone.clone());
                 first = false;
                 tokio::task::spawn_local(async move {
                     let (read, mut write) = stream.into_split();
@@ -373,9 +380,10 @@ async fn serve(plugin: Plugin) -> i32 {
                     }
                 });
             }
-            _ = term.recv() => break,
-            _ = int.recv() => break,
-            _ = gone.recv() => break,
+            // the shim ended before it connected: nothing else would end this backend, and it holds the lock
+            () = &mut orphaned, if unconnected => break,
+            // the shim ended even before `parent` was read; a live one gives up connecting after 10 s
+            () = tokio::time::sleep(CONNECT), if unconnected => break,
         }
     }
     // steps the shim started finish after it is gone (Decky kills it 5 s after asking), but not for ever
@@ -410,6 +418,9 @@ fn remove_socket(path: &Path) {
         let _ = std::fs::remove_dir(folder);
     }
 }
+
+/// How long a backend under the shim waits for its first connection.
+const CONNECT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// How long the unload and uninstall steps may take after the loader stopped the plugin.
 const FINISH: std::time::Duration = std::time::Duration::from_secs(10);
@@ -482,7 +493,7 @@ async fn wait_for_lock(path: &Path) -> Option<std::fs::File> {
         let file = match file {
             Ok(file) => file,
             Err(e) => {
-                error!("no lock against a second backend, {path:?}: {e}");
+                error!("no lock against a second backend, its file does not open: {e}");
                 return None;
             }
         };
@@ -510,7 +521,7 @@ async fn wait_for_lock(path: &Path) -> Option<std::fs::File> {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
             Err(std::fs::TryLockError::Error(e)) => {
-                error!("no lock against a second backend, {path:?}: {e}");
+                error!("no lock against a second backend: {e}");
                 return None;
             }
         }

@@ -55,7 +55,7 @@ class ShimContract(unittest.TestCase):
 
         cls.Wrapper = PluginWrapper
 
-    def plugin(self, backends=None):
+    def plugin(self, backends=None, program=None):
         folder = self.root / "homebrew" / "plugins" / NAME
         shutil.rmtree(folder, True)
         shutil.rmtree(self.root / "homebrew" / "data" / NAME, True)
@@ -67,7 +67,11 @@ class ShimContract(unittest.TestCase):
         (folder / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
         (folder / "package.json").write_text('{"version": "1.2.3"}', encoding="utf-8")
         shutil.copy(KIT / "shim" / "main.py", folder / "main.py")
-        shutil.copyfile(self.backend, folder / "bin" / "backend")  # no exec bit: a loader that kept no modes
+        shutil.copyfile(program or self.backend, folder / "bin" / "backend")  # no exec bit: a loader that kept no modes
+        return self.installed()
+
+    def installed(self):
+        folder = self.root / "homebrew" / "plugins" / NAME
         self.events = []
 
         async def emitted(event, args):
@@ -131,13 +135,74 @@ class ShimContract(unittest.TestCase):
     def test_no_backend_for_this_processor_fails_the_calls(self):
         async def run():
             wrapper = self.plugin({"no-such-cpu": "bin/backend"}).start()
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(Exception, "no backend for this processor"):
                 await asyncio.wait_for(wrapper.execute_method("echo"), CALL)
             self.assertEqual(self.steps(), [])
             await wrapper.stop()
 
         asyncio.run(run())
 
+    def test_calls_to_a_backend_that_ended_say_so_at_once(self):
+        program = self.root / "ends.sh"
+        program.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+
+        async def run():
+            wrapper = self.plugin(program=program).start()
+            for limit in (CALL, 2):  # the first may come before the end
+                with self.assertRaisesRegex(Exception, "backend stopped. Restart Decky"):
+                    await asyncio.wait_for(wrapper.execute_method("echo"), limit)
+            await wrapper.stop()
+
+        asyncio.run(run())
+
+    def test_a_stop_before_the_shim_connected_leaves_no_backend(self):
+        async def run():
+            wrapper = self.plugin().start()
+            end = time.monotonic() + CALL
+            while not self.steps():  # the program runs; the shim connects up to 50 ms later
+                self.assertLess(time.monotonic(), end)
+                await asyncio.sleep(0.001)
+            await wrapper.stop()
+            wrapper = self.installed().start()
+            self.assertEqual(await asyncio.wait_for(wrapper.execute_method("echo", 1), CALL), [1])
+            await wrapper.stop()
+
+        asyncio.run(run())
+
+    def test_a_killed_decky_takes_the_plugin_with_it(self):
+        self.plugin()
+        # another process is the Decky that dies: it only starts the plugin and calls it once
+        decky = subprocess.Popen([sys.executable, __file__, "--decky", str(self.root)], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(decky.stdout.close)
+        self.addCleanup(decky.wait)
+        self.addCleanup(decky.kill)
+        self.assertEqual(decky.stdout.readline(), "[1]\n")
+        decky.kill()
+
+        async def run():
+            wrapper = self.installed().start()
+            self.assertEqual(await asyncio.wait_for(wrapper.execute_method("echo", 2), CALL), [2])
+            self.assertIn("unload", self.steps(), "the earlier backend ended as at a stop")
+            await wrapper.stop()
+
+        asyncio.run(run())
+
+
+async def decky_that_dies(root):
+    sys.path.insert(0, SRC)
+    from decky_loader.plugin.plugin import PluginWrapper
+
+    async def emitted(event, args):
+        pass
+
+    plugins = Path(root) / "homebrew" / "plugins"
+    wrapper = PluginWrapper(str(plugins / NAME / "main.py"), NAME, str(plugins), emitted).start()
+    print(await wrapper.execute_method("echo", 1), flush=True)
+    await asyncio.sleep(60)
+
 
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:2] == ["--decky"]:
+        asyncio.run(decky_that_dies(sys.argv[2]))
+    else:
+        unittest.main()
