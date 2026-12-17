@@ -13,11 +13,14 @@ import { toaster } from "@decky/api";
 /** What every backend method returns (DeckyKit D2): ok, a message for the user when not, the new state. */
 export interface Result<T> { ok: boolean; error?: string; state?: T; message?: string }
 
-/** The message of anything a call rejected with (a dead backend, a Decky error); fallback when there is none. */
+/** The message of anything a call rejected with (a dead backend, a Decky error); fallback when there is none.
+ * Decky's error for a Python exception has an empty message: its text is the last line of pythonTraceback. */
 export const errorText = (e: unknown, fallback = "Unknown error"): string => {
-  const text = e === undefined || e === null ? "" : typeof e !== "object" ? String(e)
-    : "message" in e ? String((e as { message: unknown }).message) : "";
-  return text.trim() || fallback;
+  if (e === undefined || e === null) return fallback;
+  if (typeof e !== "object") return String(e).trim() || fallback;
+  const { message, pythonTraceback } = e as { message?: unknown; pythonTraceback?: unknown };
+  const last = typeof pythonTraceback === "string" ? pythonTraceback.trim().split("\n").pop()! : "";
+  return String(message ?? "").trim() || last.replace(/^[\w.]+: /, "").trim() || fallback;
 };
 
 /** A call that never rejects: a failed call becomes { ok: false, error }, like a refusal from the backend. The answer

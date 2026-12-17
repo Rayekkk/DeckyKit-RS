@@ -37,6 +37,7 @@
 // back to the official store (Decky's own Store channel setting does that).
 import { ConfirmModal, Field, Navigation, PanelSection, PanelSectionRow, showModal, ToggleField } from "@decky/ui";
 import { ReactNode, useEffect, useRef, useState } from "react";
+import { errorText } from "./result";
 import { ActionButton, Chevron, colors, confirmAction, Icon, infoRow, notify } from "./ui";
 
 /** dk_update's check answer (DeckyKit D2). */
@@ -91,10 +92,6 @@ const unwrap = <T extends { ok: boolean; error?: string }>(answer: Answer<T> | n
   !answer || typeof answer !== "object" ? undefined
     : "state" in answer && answer.state && typeof answer.state === "object"
       ? { ...answer.state, ok: answer.ok, error: answer.error } as T : answer as T;
-
-/** What a failed request says: Decky rejects with an Error or a plain string. */
-const reason = (error: unknown, fallback = "The update request failed. Try again.") => (typeof error === "string" ? error
-  : error && typeof error === "object" && "message" in error ? String(error.message) : "").trim() || fallback;
 
 // Decky's backend as its own frontend calls it.
 type Loader = { call(route: string, ...args: unknown[]): Promise<unknown> };
@@ -259,7 +256,7 @@ export class UpdateController {
       if (this.log && !this.closed) console.warn(`[${this.log}] updates.${kind}_failed`);
       // A failed re-check the user asked for must not keep offering the previous result's download.
       if (!quiet) this.publish({ ...this.state, check: kind === "check" ? undefined : this.state.check,
-        error: reason(error) });
+        error: errorText(error, "The update request failed. Try again.") });
     } finally {
       this.publish({ ...this.state, busy: null });
     }
@@ -461,7 +458,7 @@ export function StoreSection() {
       notify(STORE, "Selected. Decky's Store tab now lists Rayek's plugins.");
     } catch (e) {
       console.warn(`[${STORE}] store_switch_failed`);
-      setError(reason(e, "Could not change Decky's store."));
+      setError(errorText(e, "Could not change Decky's store."));
     } finally {
       setBusy(false);
     }

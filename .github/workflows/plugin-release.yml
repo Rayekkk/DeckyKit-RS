@@ -54,6 +54,9 @@ jobs:
       - name: Install esbuild's binary for Vitest
         if: hashFiles('vitest.config.*') != ''
         run: npm rebuild esbuild
+      - name: Plugin's own native build (scripts/ci-native.sh, when the plugin has one)
+        if: hashFiles('scripts/ci-native.sh') != ''
+        run: bash scripts/ci-native.sh
       - run: npm run check
       - name: Release notes = this version's CHANGELOG section
         run: |

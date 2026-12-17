@@ -38,6 +38,7 @@ import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-run
 // back to the official store (Decky's own Store channel setting does that).
 import { ConfirmModal, Field, Navigation, PanelSection, PanelSectionRow, showModal, ToggleField } from "@decky/ui";
 import { useEffect, useRef, useState } from "react";
+import { errorText } from "./result";
 import { ActionButton, Chevron, colors, confirmAction, Icon, infoRow, notify } from "./ui";
 // Per plugin, in the frontend ("1"/"0"): no name or blocked storage means the default, for this session only.
 const AUTO_KEY = "dk-updates-auto:", BANNER_KEY = "dk-updates-banner-hidden:";
@@ -60,9 +61,6 @@ const writeFlag = (key, name, on) => {
 const unwrap = (answer) => !answer || typeof answer !== "object" ? undefined
     : "state" in answer && answer.state && typeof answer.state === "object"
         ? { ...answer.state, ok: answer.ok, error: answer.error } : answer;
-/** What a failed request says: Decky rejects with an Error or a plain string. */
-const reason = (error, fallback = "The update request failed. Try again.") => (typeof error === "string" ? error
-    : error && typeof error === "object" && "message" in error ? String(error.message) : "").trim() || fallback;
 const loader = () => {
     const backend = window.DeckyBackend;
     if (!backend?.call)
@@ -254,7 +252,7 @@ export class UpdateController {
             // A failed re-check the user asked for must not keep offering the previous result's download.
             if (!quiet)
                 this.publish({ ...this.state, check: kind === "check" ? undefined : this.state.check,
-                    error: reason(error) });
+                    error: errorText(error, "The update request failed. Try again.") });
         }
         finally {
             this.publish({ ...this.state, busy: null });
@@ -412,7 +410,7 @@ export function StoreSection() {
         }
         catch (e) {
             console.warn(`[${STORE}] store_switch_failed`);
-            setError(reason(e, "Could not change Decky's store."));
+            setError(errorText(e, "Could not change Decky's store."));
         }
         finally {
             setBusy(false);

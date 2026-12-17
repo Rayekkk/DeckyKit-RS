@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### 🐛 Fixed
+
+- `errorText`, the update check and the store section show what went wrong when a plugin's backend stopped or raised an
+  error. Decky sends such an error with an empty message, so they said "Unknown error" or "The update request failed".
+- `plugin-release.yml` runs the plugin's `scripts/ci-native.sh`, as `plugin-checks.yml` does. A plugin with its own native
+  code could pass its checks and fail its release.
+
 ## [0.4.0] - 2026-12-17
 
 ### 🐛 Fixed

@@ -39,6 +39,12 @@ test('settle() never rejects and toastError() shows refusals', async () => {
   e.fail('get_state', '');
   await settle();
   assert.deepEqual(e.toasts, [{ title: 'DkFixture', body: 'Unknown error' }], 'errorText is never empty');
+  const p = harness();
+  p.render();
+  p.fail('get_state', Object.assign(new Error(''), { pythonTraceback: 'Traceback (most recent call last):\n'
+    + '  File "main.py", line 1, in call\nasyncio.TimeoutError: The backend stopped: restart Decky.\n' }));
+  await settle();
+  assert.deepEqual(p.toasts, [{ title: 'DkFixture', body: 'The backend stopped: restart Decky.' }], "Decky's PyError");
 });
 
 test('toastError() never throws, even when the toaster does', async () => {
