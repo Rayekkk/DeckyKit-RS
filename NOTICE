@@ -69,3 +69,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 build/licenses holds the license texts of crates that ship none; they belong to those crates. The crates in Cargo.lock
 and the npm packages in package-lock.json are not part of this repository and keep their own licenses.
+
+Artwork
+
+The logo, icon and banner images listed here are not covered by the GNU General Public License:
+Copyright (c) 2026 Rayek. All rights reserved.
+
+  docs/banner.png
+
+You may copy and redistribute them unchanged together with unmodified versions of DeckyKit-RS, including builds made from
+its unmodified source, and show them to refer to DeckyKit-RS, for example in an article or a plugin store. A modified
+version must use its own artwork: replace these files before you distribute it. A fork on GitHub may keep them while it is
+used only to prepare changes for this repository.

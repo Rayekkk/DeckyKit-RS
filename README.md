@@ -1,6 +1,6 @@
-<div align="center">
+<p><img src="docs/banner.png" alt="DeckyKit-RS: Shared Rust backend code for my Decky plugins" width="100%"></p>
 
-# DeckyKit-RS
+<div align="center">
 
 [![Last commit](https://img.shields.io/github/last-commit/Rayekkk/DeckyKit-RS?label=last%20commit&style=flat-square&logoColor=white&logo=git&color=0969DA)](https://github.com/Rayekkk/DeckyKit-RS/commits/main)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-9A6700?style=flat-square&logoColor=white&logo=opensourceinitiative)](LICENSE)<br>
