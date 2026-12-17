@@ -76,13 +76,13 @@ Decky's SIGKILL.
 
 | Path | What it is |
 |---|---|
-| `@rayek/deckykit/frontend/ui` | Buttons, rows, confirmation, toasts, colours and icons of the panels |
+| `@rayek/deckykit/frontend/ui` | Buttons, rows, confirmation, guarded windows, toasts, colours and icons of the panels |
 | `@rayek/deckykit/frontend/about` | The About page with update check and download |
 | `@rayek/deckykit/frontend/result` | `Result`, `settle`, error texts and toasts for RPC answers |
 | `@rayek/deckykit/frontend/writeQueue` | Slider writes coalesced and sent in order |
 | `@rayek/deckykit/frontend/curve` | Curve editor |
 | `@rayek/deckykit/frontend/tabs` | Tabs switched with the bumpers |
-| `@rayek/deckykit/frontend/steamInternals` | Running app watcher, resume from suspend, Steam's slider track class |
+| `@rayek/deckykit/frontend/steamInternals` | Running app watcher, started and ended games, resume from suspend, Steam's slider track class |
 | `frontend/steam.d.ts` | Types of Steam's globals and `__PLUGIN_VERSION__`; a plugin's `tsconfig.json` includes it |
 | `build/rollup.config.js` | The rollup config of every plugin (Steam's globals, decky:// source maps, guarded `dist/` clean-up) |
 | `build/check-build.mjs` | Checks `dist/index.js` the way Steam loads it |
@@ -137,7 +137,7 @@ on: { push: {}, pull_request: {}, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   checks:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.3.1
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.3.2
 
 # .github/workflows/release.yml
 name: Release
@@ -145,7 +145,7 @@ on: { push: { tags: ["*.*.*"] } }
 permissions: { contents: read }
 jobs:
   release:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.3.1
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.3.2
     permissions: { contents: write, id-token: write, attestations: write }
 ```
 

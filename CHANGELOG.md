@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.2] - 2026-12-17
+
+### ✨ Added
+
+- `ui.openWindow` shows a window with content of the plugin's own. One that fails while drawing closes with a toast;
+  with plain `showModal` the error page covers Steam's whole screen.
+- `steamInternals.onAppLifetime` reports a game that started or ended, and never throws when Steam lacks the event.
+
+### 🐛 Fixed
+
+**Steam client of December 2026**
+- `SLIDER_TRACK` was undefined, so colored sliders lost their colors.
+- `watchRunningApp` no longer heard about a wake from sleep.
+
 ## [0.3.1] - 2026-12-16
 
 ### 🔧 Changed
