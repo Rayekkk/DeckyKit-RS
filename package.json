@@ -16,6 +16,7 @@
     "shim",
     "stubs",
     "testing",
+    "tools/compare/legacy-updaters.py",
     "rust-toolchain.toml",
     ".cargo/config.toml",
     "deny.toml",

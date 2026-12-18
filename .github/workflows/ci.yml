@@ -1,5 +1,5 @@
 # DeckyKit-RS's own checks, on Linux as on SteamOS: the crates (build/check-rust.sh: fmt, clippy -D warnings, every
-# test, also the root-only ones, aarch64), cargo deny, shellcheck and actionlint, the compiled frontend equal to its source, and
+# test, also the root-only ones, aarch64), the tests on an aarch64 machine, cargo deny, shellcheck and actionlint, the compiled frontend equal to its source, and
 # the guarantee tests of the build scripts, the copy check and the panel code (tests/), and the comparison tools
 # (tools/compare), and the shim under Decky Loader's own code at the oldest supported version.
 # Same rules as plugin-checks.yml: actions pinned by commit SHA, read-only token, no credentials kept, locked
@@ -38,6 +38,19 @@ jobs:
             cargo clippy -p deckykit --lib --locked -q --no-default-features ${features:+--features $features} -- -D warnings
             RUSTDOCFLAGS="-D warnings" cargo doc -p deckykit --no-deps --locked -q --no-default-features ${features:+--features $features}
           done
+
+  arm:
+    name: Tests on aarch64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Tests
+        run: cargo test --workspace --locked
 
   shim:
     name: Shim under Decky Loader 3.3.1

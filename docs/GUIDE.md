@@ -153,6 +153,17 @@ A called workflow gets no more permissions than its caller grants, so the releas
 A private repository whose plan has no attestations passes `with: { attest: false }`. The release is a draft;
 I publish it after testing on hardware.
 
+`plugin-checks.yml` also runs the Rust tests on an aarch64 machine when `plugin.json` lists an aarch64 backend.
+`plugin-release.yml` stops when the updater of a version already released would refuse the new ZIP.
+
+Workflows of this repository that look at the plugins:
+
+| Workflow | When | What it does |
+|---|---|---|
+| `plugins.yml` | push to `main` | Builds and tests every public plugin against that commit instead of its tag. |
+| `watch.yml` | every Monday | Looks for new advisories in released plugins and runs the shim under the newest Decky Loader. |
+| `mutants.yml` | by hand | Changes the code of one repository in many small ways and reports which changes its tests miss. |
+
 ## Troubleshooting
 
 | What you see | What to do |

@@ -12,7 +12,7 @@
 # advisory of moderate severity or above fails; the plugin's copies of DeckyKit-RS files and its one DeckyKit-RS tag
 # are checked (build/check-copies.mjs); the Rust backend passes build/check-rust.sh (fmt, clippy -D warnings, every
 # test, also the root-only ones, aarch64 when plugin.json lists it) with the toolchain backend/rust-toolchain.toml
-# pins, and cargo deny against backend/deny.toml; the plugin's Python tests (the RPC contract) pass with warnings as
+# pins, its tests also run on an aarch64 machine when plugin.json lists aarch64, and cargo deny against backend/deny.toml; the plugin's Python tests (the RPC contract) pass with warnings as
 # errors on Python 3.14; the ZIP is built by build/package.mjs (tag = version on tag builds), read back by Python's
 # zipfile (what Decky installs with), checked by the plugin's scripts/verify-package.py when there is one, and kept
 # as a build artifact. A plugin with native code the package needs builds it in its own scripts/ci-native.sh.
@@ -45,6 +45,21 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Rust checks
         run: bash node_modules/@rayek/deckykit/build/check-rust.sh
+
+  arm:
+    name: Rust tests on aarch64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tests, when plugin.json lists an aarch64 backend
+        run: |
+          if ! grep -q '"aarch64"' plugin.json; then echo "no aarch64 backend"; exit 0; fi
+          cd backend
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --workspace --locked
 
   deny:
     name: cargo deny
@@ -156,3 +171,4 @@ jobs:
             artifacts/*.zip
             artifacts/*.zip.sha256
           if-no-files-found: error
+          retention-days: 14  # a private plugin shares 0.5 to 1 GB of storage with all others

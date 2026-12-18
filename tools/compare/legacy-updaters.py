@@ -14,7 +14,7 @@ and the tag does not hold (decky, pwd on Windows...) is a stand-in. Checks befor
 The updaters it knows: DeckyKit's dk_update (Updates(...) in the tag's main.py, its arguments read from the source), a
 `_validate_archive` method (static, (stream, version), or Vibrance HDR 1.2's (self, source, asset_name)), FSR4 1.0's
 `validate_archive(path, version)`, Vibrance HDR 1.1's check inside `_download`, and updaters without an archive check
-(only the size limit and the asset's name).
+(only the size limit and the asset's name). A tag with a Rust backend is listed, not run.
 """
 
 import ast
@@ -196,6 +196,8 @@ def check_tag(root: Path, zip_path: Path) -> str:
             if not 0 < len(data) <= module.MAX_DOWNLOAD_BYTES:
                 raise ValueError(f"{len(data)} bytes; the limit is {module.MAX_DOWNLOAD_BYTES}")
             return f"{rel}: no archive check, only the limit of {module.MAX_DOWNLOAD_BYTES // MIB} MiB and the name"
+    if (root / "backend" / "Cargo.toml").exists():
+        return "not run: the updater is DeckyKit-RS's dk::update, tested there"
     raise ValueError("no updater found at this tag")
 
 

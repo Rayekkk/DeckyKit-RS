@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### ✨ Added
+- **Checks:** `plugin-checks.yml` also runs the Rust tests on an aarch64 machine when `plugin.json` lists an aarch64
+  backend. It only compiled them before.
+- **Release:** `plugin-release.yml` stops when the updater of a version already released would refuse the new ZIP.
+
+### 🔧 Changed
+- **Checks:** a plugin's package stays on GitHub for 14 days instead of 90.
+
 ### 🐛 Fixed
 
 **Backend** (copy the new `shim/main.py`)

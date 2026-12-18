@@ -14,7 +14,8 @@
 # updaters require, so a release ZIP must come from this workflow.
 # Guarantees: every action pinned by commit SHA; the build job can only read and keeps no credentials; npm run check
 # (with build/package.mjs, which refuses a tag that differs from the version or CHANGELOG's top section) passes
-# before anything is published; the backend is built with the toolchain backend/rust-toolchain.toml pins; the release
+# before anything is published; the updater of every released version, as its tag has it, accepts the ZIP
+# (tools/compare/legacy-updaters.py); the backend is built with the toolchain backend/rust-toolchain.toml pins; the release
 # notes are this version's CHANGELOG section and must not be empty; the release is a draft; a called workflow gets
 # no more permissions than the caller grants, so only the publish job writes.
 # Deliberately not here: publishing the draft (by hand), the store submission.
@@ -39,6 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0  # the tags whose updaters are checked
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '24'
@@ -58,6 +60,8 @@ jobs:
         if: hashFiles('scripts/ci-native.sh') != ''
         run: bash scripts/ci-native.sh
       - run: npm run check
+      - name: The updater of every released version accepts the ZIP
+        run: python node_modules/@rayek/deckykit/tools/compare/legacy-updaters.py . artifacts/*.zip
       - name: Release notes = this version's CHANGELOG section
         run: |
           awk -v head="## [$GITHUB_REF_NAME]" '
@@ -72,6 +76,7 @@ jobs:
           name: release
           path: artifacts/*.zip*
           if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: notes
