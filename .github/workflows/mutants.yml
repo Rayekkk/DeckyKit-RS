@@ -1,0 +1,132 @@
+# Mutation tests (cargo-mutants) of DeckyKit-RS or of a public plugin, on many machines at once: do its tests notice
+# when the code changes? Started by hand before a release (Actions tab, or gh), never on a push: a whole round is hours
+# of machine time. The scope is `files` (paths from the Rust workspace) or the code changed since the commit `since`.
+#
+# The run is named "<repo> <commit>"; each machine keeps caught.txt, missed.txt, timeout.txt and unviable.txt of its part
+# as the artifact mutants-<part>. A surviving mutant does not fail the run, a part that could not be tested does.
+# Guarantees: every action pinned by commit SHA, cargo-mutants by SHA-256; the token can only read; no credentials kept
+# in the checkouts; the inputs are checked and reach the scripts as variables, never as part of a command.
+name: Mutants
+run-name: ${{ inputs.repo }} ${{ inputs.commit }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Repository
+        type: choice
+        required: true
+        options:
+          - DeckyKit-RS
+          - DeckyLS
+          - DeckyVibranceHDR
+          - DeckyReshade
+          - FSR4Injector
+          - DeckyEQ
+          - SpotiDeck
+          - LegionGo2Companion
+      commit:
+        description: Commit (40 hex digits), already pushed
+        required: true
+      files:
+        description: Files, relative to the Rust workspace, separated by spaces
+        default: ''
+      since:
+        description: Or the code changed since this commit (40 hex digits)
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutants-${{ inputs.repo }}
+  cancel-in-progress: true
+
+env:
+  FILES: ${{ inputs.files }}
+  SINCE: ${{ inputs.since }}
+  MUTANTS_VERSION: 27.1.0
+  MUTANTS_SHA256: dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e
+
+jobs:
+  plan:
+    name: List and split
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      parts: ${{ steps.split.outputs.parts }}
+      total: ${{ steps.split.outputs.total }}
+    steps:
+      - name: Check the inputs
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit: 40 hex digits"; exit 1; }
+          [[ $SINCE =~ ^([0-9a-f]{40})?$ ]] || { echo "::error::since: 40 hex digits"; exit 1; }
+          [[ $FILES =~ ^[A-Za-z0-9_./*\ -]*$ ]] || { echo "::error::files: paths separated by spaces"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: kit
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Rayekkk/${{ inputs.repo }}
+          ref: ${{ inputs.commit }}
+          path: code
+          fetch-depth: 0  # since
+          persist-credentials: false
+      - name: Install cargo-mutants (its release binary, pinned by SHA-256)
+        run: bash kit/tools/install-mutants.sh
+      - name: List the mutants
+        id: split
+        working-directory: code
+        run: |
+          bash ../kit/tools/mutants.sh list > "$RUNNER_TEMP/mutants.txt"
+          count=$(wc -l < "$RUNNER_TEMP/mutants.txt")
+          [ "$count" -gt 0 ] || { echo "::error::no mutant in scope"; exit 1; }
+          # at least 20 for each machine, which first builds and tests the unchanged code; 20 machines leave the rest of
+          # the account's limit to the checks of other repositories
+          parts=$(((count + 19) / 20))
+          parts=$((parts > 20 ? 20 : parts))
+          echo "total=$parts" >> "$GITHUB_OUTPUT"
+          echo "parts=[$(seq -s, 0 $((parts - 1)))]" >> "$GITHUB_OUTPUT"
+          echo "$count mutants on $parts machines" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    name: Part ${{ matrix.part }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: kit
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Rayekkk/${{ inputs.repo }}
+          ref: ${{ inputs.commit }}
+          path: code
+          fetch-depth: 0  # since
+          persist-credentials: false
+      - name: Install cargo-mutants (its release binary, pinned by SHA-256)
+        run: bash kit/tools/install-mutants.sh
+      - name: Test the mutants
+        working-directory: code
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ needs.plan.outputs.total }}
+          CARGO_PROFILE_DEV_DEBUG: '0'  # smaller copies: a runner has 14 GB of disk
+        run: bash ../kit/tools/mutants.sh run "$PART" "$PARTS" "$RUNNER_TEMP/out"
+      - name: Keep the results, also of a part that was stopped
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutants-${{ matrix.part }}
+          path: ${{ runner.temp }}/out/mutants.out/*.txt
+          if-no-files-found: ignore
+          retention-days: 14
