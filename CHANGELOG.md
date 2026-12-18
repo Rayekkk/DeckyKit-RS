@@ -8,7 +8,7 @@
 - **Release:** `plugin-release.yml` stops when the updater of a version already released would refuse the new ZIP.
 
 ### 🔧 Changed
-- **Checks:** a plugin's package stays on GitHub for 14 days instead of 90.
+- **Checks:** a plugin's package stays on GitHub for 3 days instead of 90.
 
 ### 🐛 Fixed
 
