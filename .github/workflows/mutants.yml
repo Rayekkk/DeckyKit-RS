@@ -25,6 +25,7 @@ on:
           - DeckyEQ
           - SpotiDeck
           - LegionGo2Companion
+          - DeckyBlackout
       commit:
         description: Commit (40 hex digits), already pushed
         required: true

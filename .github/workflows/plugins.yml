@@ -36,6 +36,7 @@ jobs:
           - DeckyEQ
           - SpotiDeck
           - LegionGo2Companion
+          - DeckyBlackout
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       PYTHONUTF8: '1'
