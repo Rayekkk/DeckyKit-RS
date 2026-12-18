@@ -1,0 +1,111 @@
+# What can break without a change of ours, looked at every Monday: a vulnerability published for a dependency of a
+# released plugin, and a new Decky Loader under which the shim no longer starts, answers or stops a backend. GitHub
+# mails a failure to whoever last changed the schedule, and stops the schedule after 60 days without a commit here.
+# Same rules as ci.yml: actions pinned by commit SHA, read-only token, no credentials kept.
+# Deliberately not here: private plugins (the token reads only public repositories) and what Steam changes in the panel,
+# which needs a device.
+name: Watch
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch
+  cancel-in-progress: true
+
+jobs:
+  loader:
+    name: Shim under the newest Decky Loader
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Find the newest release, test versions included
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api 'repos/SteamDeckHomebrew/decky-loader/releases?per_page=20' \
+              --jq '[.[] | select(.draft | not)] | max_by(.published_at) | .tag_name')
+          [[ $tag =~ ^v[0-9A-Za-z.-]+$ ]] || { echo "::error::no release found: $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Decky Loader $tag" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SteamDeckHomebrew/decky-loader
+          ref: refs/tags/${{ steps.newest.outputs.tag }}
+          path: decky-loader
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.14'
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Decky's dependencies at its locked versions (wheels only)
+        run: |
+          python - > "$RUNNER_TEMP/requirements.txt" <<'PY'
+          import tomllib
+          with open("decky-loader/backend/poetry.lock", "rb") as lock:
+              for package in tomllib.load(lock)["package"]:
+                  if "main" in package.get("groups", ["main"]):
+                      print(f"{package['name']}=={package['version']}")
+          PY
+          pip install --only-binary :all: -r "$RUNNER_TEMP/requirements.txt"
+      - name: The shim's contract
+        run: python -W error -m unittest -v tests.test_shim_contract
+        env:
+          DECKY_LOADER_SRC: decky-loader/backend
+
+  advisories:
+    name: Advisories of ${{ matrix.repo }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        repo:
+          - DeckyKit-RS
+          - DeckyLS
+          - DeckyVibranceHDR
+          - DeckyReshade
+          - FSR4Injector
+          - DeckyEQ
+          - SpotiDeck
+          - LegionGo2Companion
+          - Ayaneo3Companion
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: kit
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Rayekkk/${{ matrix.repo }}
+          path: code
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: npm packages
+        working-directory: code
+        run: npm audit --package-lock-only --audit-level=moderate  # as plugin-checks.yml
+      - name: Crates
+        run: |
+          rust=code/backend
+          [ -f "$rust/Cargo.lock" ] || rust=code
+          [ -f "$rust/Cargo.lock" ] || { echo "no Rust code"; exit 0; }
+          bash kit/tools/install-cargo-deny.sh
+          export PATH="$RUNNER_TEMP/deny:$PATH"
+          cd "$rust"
+          rustup show active-toolchain || rustup toolchain install
+          cargo deny --locked check advisories
