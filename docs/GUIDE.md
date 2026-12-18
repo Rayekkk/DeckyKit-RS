@@ -161,7 +161,7 @@ Workflows of this repository that look at the plugins:
 | Workflow | When | What it does |
 |---|---|---|
 | `plugins.yml` | push to `main` | Builds and tests every public plugin against that commit instead of its tag. |
-| `watch.yml` | every Monday | Looks for new advisories in released plugins and runs the shim under the newest Decky Loader. |
+| `watch.yml` | every Monday | Looks for new advisories in released plugins and runs the latest plugins under the newest stable Decky Loader. |
 | `mutants.yml` | by hand | Changes the code of one repository in many small ways and reports which changes its tests miss. |
 
 ## Troubleshooting

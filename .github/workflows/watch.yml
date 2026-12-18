@@ -1,6 +1,7 @@
 # What can break without a change of ours, looked at every Monday: a vulnerability published for a dependency of a
-# released plugin, and a new Decky Loader under which the shim no longer starts, answers or stops a backend. GitHub
-# mails a failure to whoever last changed the schedule, and stops the schedule after 60 days without a commit here.
+# released plugin, and a new stable Decky Loader under which the shim or a released plugin no longer starts, answers or
+# stops. GitHub mails a failure to whoever last changed the schedule, and stops the schedule after 60 days without a
+# commit here.
 # Same rules as ci.yml: actions pinned by commit SHA, read-only token, no credentials kept.
 # Deliberately not here: private plugins (the token reads only public repositories) and what Steam changes in the panel,
 # which needs a device.
@@ -20,22 +21,21 @@ concurrency:
 
 jobs:
   loader:
-    name: Shim under the newest Decky Loader
+    name: Plugins under the newest stable Decky Loader
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Find the newest release, test versions included
+      - name: Find the newest stable release
         id: newest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$(gh api 'repos/SteamDeckHomebrew/decky-loader/releases?per_page=20' \
-              --jq '[.[] | select(.draft | not)] | max_by(.published_at) | .tag_name')
+          tag=$(gh api repos/SteamDeckHomebrew/decky-loader/releases/latest --jq .tag_name)
           [[ $tag =~ ^v[0-9A-Za-z.-]+$ ]] || { echo "::error::no release found: $tag"; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Decky Loader $tag" >> "$GITHUB_STEP_SUMMARY"
@@ -64,6 +64,17 @@ jobs:
         run: python -W error -m unittest -v tests.test_shim_contract
         env:
           DECKY_LOADER_SRC: decky-loader/backend
+      - name: The latest release of every public plugin
+        if: always()
+        env:
+          DECKY_LOADER_SRC: decky-loader/backend
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for repo in DeckyLS DeckyVibranceHDR DeckyReshade FSR4Injector DeckyEQ SpotiDeck LegionGo2Companion \
+              Ayaneo3Companion; do
+            gh release download -R "Rayekkk/$repo" -p '*.zip' -D "$RUNNER_TEMP/plugins"
+          done
+          python tools/under-decky.py "$RUNNER_TEMP"/plugins/*.zip
 
   advisories:
     name: Advisories of ${{ matrix.repo }}
