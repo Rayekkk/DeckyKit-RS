@@ -682,9 +682,9 @@ impl Updates {
     }
 }
 
-/// A request the updater made: (url, hosts, redirects, deadline).
+/// A request the updater made: (url, hosts, redirects, deadline, limit, cancellable).
 #[cfg(test)]
-type Made = (String, Vec<String>, Redirects, Duration);
+type Made = (String, Vec<String>, Redirects, Duration, usize, bool);
 #[cfg(test)]
 type Answers = std::collections::HashMap<String, Result<Vec<u8>, net::NetError>>;
 
@@ -714,6 +714,8 @@ async fn fetch(
                 hosts,
                 options.redirects.clone(),
                 options.deadline,
+                options.limit,
+                options.cancel.is_some(),
             ));
             fake.0.get(url).cloned()
         });
@@ -941,7 +943,7 @@ mod root {
         let file = match nix::fcntl::openat(folder, name, flags, Mode::empty()) {
             Ok(file) => file,
             Err(nix::Error::ENOENT) => return Ok(None),
-            Err(_) => return Ok(None), // a link or worse: never the verified release; the write replaces it
+            Err(_) => return Ok(None), // a link or worse: never the verified release; the write refuses it
         };
         let info = nix::sys::stat::fstat(&file).map_err(os)?;
         if info.st_mode & nix::sys::stat::SFlag::S_IFMT.bits()

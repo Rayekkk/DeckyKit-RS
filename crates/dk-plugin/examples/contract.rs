@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Forked from DeckyReloaded's drl-plugin, Copyright (c) 2026 DeckyReloaded contributors, MIT OR Apache-2.0.
-//! The backend tests/test_shim_contract.py runs under Decky Loader itself: one of each thing the shim must carry.
+//! The backend tests/test_shim_contract.py runs under Decky Loader itself, and crates/dk-plugin/tests/native.rs without the
+//! shim: one of each thing a loader must carry.
 //! Every step leaves a line in `steps.txt` in the plugin's runtime folder, so the test sees what ran and in what
 //! environment.
 
@@ -45,7 +46,27 @@ fn main() {
             note("restart");
             restart()
         })
-        .on_main(|| async { note("main") })
+        .method("loader", |_| async move {
+            let folders = [
+                dk_plugin::settings_dir(),
+                dk_plugin::plugin_dir(),
+                dk_plugin::user_home(),
+                dk_plugin::homebrew_dir(),
+            ];
+            Ok(json!({
+                "available": dk_plugin::available(),
+                "version": dk_plugin::version(),
+                "features": dk_plugin::features(),
+                "folders": folders,
+            }))
+        })
+        .on_migration(|| async { note("migration") })
+        .on_main(|| async {
+            note("main");
+            if std::env::var_os("CONTRACT_PANIC").is_some() {
+                panic!("a mistake in on_main");
+            }
+        })
         .on_unload(|| async {
             for _ in 0..5 {
                 emit("contract_event", vec![json!("unload")]); // Decky no longer reads them

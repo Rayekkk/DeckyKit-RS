@@ -111,7 +111,7 @@ class ShimContract(unittest.TestCase):
             with self.assertRaisesRegex(Exception, "backend stopped"):
                 await call("restart")  # exit code 75: the shim starts the backend again
             self.assertEqual(await call("echo", "again"), ["again"])
-            self.assertEqual([s.split()[0] for s in self.steps()], ["start", "main", "restart", "start", "main"])
+            self.assertEqual([s.split()[0] for s in self.steps()], ["start", "migration", "main", "restart", "start", "migration", "main"])
 
             started = time.monotonic()
             await wrapper.stop(uninstall=True)

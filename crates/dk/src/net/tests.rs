@@ -119,6 +119,15 @@ fn answer(path: &str) -> (String, Vec<u8>, Option<usize>, u64) {
             None,
             0,
         ),
+        "/to-echo-301" | "/to-echo-302" | "/to-echo-303" | "/to-echo-307" => (
+            format!(
+                "HTTP/1.1 {} Moved\r\nLocation: /echo-headers\r\nContent-Length: 0\r\n",
+                &path[9..]
+            ),
+            vec![],
+            None,
+            0,
+        ),
         "/loop" => (
             "HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\n".into(),
             vec![],
@@ -344,6 +353,41 @@ fn urls_are_normalized_like_in_decky() {
     assert_eq!(from.join("ftp:z").unwrap(), "ftp:z");
     assert_eq!(from.join("https:z").unwrap(), "https://a.b/x/z");
     assert_eq!(from.join("1a:z").unwrap(), "https://a.b/x/1a:z");
+    // what is encoded stays so unless it did not need it; a lone % is encoded
+    assert_eq!(
+        url("https://a.b/%41%2f%7e%zz%4?q=%20%2B%41"),
+        "https://a.b/A%2F~%25zz%254?q=%20%2BA"
+    );
+}
+
+#[test]
+fn the_limits_of_an_address_and_a_request() {
+    let long = |n: usize| format!("https://a.b/{}", "a".repeat(n - "https://a.b/".len()));
+    assert!(check_url(&long(8192), None).is_ok());
+    assert_eq!(
+        check_url(&long(8193), None).unwrap_err().message,
+        "not a valid address"
+    );
+    assert!(check_url("https://a.b/\u{7f}", None).is_err());
+    let ok = |options: Options| check_bounds(&options).is_ok();
+    assert!(ok(Options {
+        limit: MAX_BODY,
+        deadline: MAX_DEADLINE,
+        range: Some((0, 999)),
+        ..options()
+    }));
+    assert!(!ok(Options {
+        limit: MAX_BODY + 1,
+        ..options()
+    }));
+    assert!(!ok(Options {
+        range: Some((0, 1000)),
+        ..options()
+    }));
+    assert!(!ok(Options {
+        range: Some((5, 4)),
+        ..options()
+    }));
 }
 
 /// Everything that needs the server, in one runtime (a local server per test would be slower, not clearer).
@@ -433,6 +477,39 @@ fn requests_against_a_local_server() {
                 .message,
             "cancelled"
         );
+
+        // a live cancel does not stop a request
+        let live = Options {
+            cancel: Some(Cancel::new()),
+            ..options.clone()
+        };
+        assert_eq!(get(&url("/file"), None, &live).await.unwrap(), b"hello");
+        assert_eq!(
+            request("GET", &url("/file"), b"", &options)
+                .await
+                .unwrap()
+                .header("content-length"),
+            Some("5")
+        );
+
+        // a POST redirected with 301, 302 or 303 is sent again as a GET without its body; 307 keeps both
+        for (status, method, then) in [
+            (301, "POST", "GET"),
+            (302, "POST", "GET"),
+            (303, "POST", "GET"),
+            (307, "POST", "POST"),
+            (301, "PUT", "PUT"),
+            (303, "PUT", "GET"),
+        ] {
+            let answer = request(method, &url(&format!("/to-echo-{status}")), b"x", &options)
+                .await
+                .unwrap();
+            let head = String::from_utf8_lossy(&answer.body).into_owned();
+            assert!(
+                head.starts_with(&format!("{then} /echo-headers ")),
+                "{status} {method}: {head}"
+            );
+        }
 
         // every redirect is checked the same way
         assert_eq!(

@@ -457,7 +457,7 @@ const FINISH: std::time::Duration = std::time::Duration::from_secs(10);
 /// waits until the old one ended its steps. It never goes on without the lock while another backend holds it.
 #[cfg(unix)]
 fn lock_path() -> io::Result<Option<PathBuf>> {
-    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+    use std::os::unix::fs::MetadataExt as _;
     let name: String = std::env::var("DECKY_PLUGIN_NAME")
         .unwrap_or_default()
         .chars()
@@ -479,6 +479,14 @@ fn lock_path() -> io::Result<Option<PathBuf>> {
     // the names drl-plugin used (this folder, the shim's drl-plugin-* sockets): an update from a drl-plugin build
     // must find its lock and clean up its folders
     let dir = Path::new("/run/drl-plugin");
+    roots_own(dir)?;
+    Ok(Some(dir.join(format!("{name}.lock"))))
+}
+
+/// Makes the folder `dir`, or checks that the one there is root's and nobody else can write to it.
+#[cfg(unix)]
+fn roots_own(dir: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
     match std::fs::DirBuilder::new().mode(0o700).create(dir) {
         Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
         _ => {}
@@ -489,7 +497,7 @@ fn lock_path() -> io::Result<Option<PathBuf>> {
             "{dir:?} is not root's own folder"
         )));
     }
-    Ok(Some(dir.join(format!("{name}.lock"))))
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -1037,6 +1045,34 @@ mod tests {
         );
         assert!(!dir.join("elsewhere.log").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Needs root: `--ignored owners` as root (build/check-rust.sh).
+    #[cfg(unix)]
+    #[test]
+    #[ignore]
+    fn owners_as_root_the_lock_is_only_in_roots_own_folder() {
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, chown, symlink};
+        let base = std::env::temp_dir().join(format!("drl-plugin-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = base.join("run");
+        for _ in 0..2 {
+            roots_own(&dir).unwrap(); // made, then found
+            assert_eq!(std::fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
+        }
+        for mode in [0o720, 0o702] {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert!(roots_own(&dir).is_err(), "others can write: {mode:o}");
+        }
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        roots_own(&dir).unwrap();
+        symlink(&dir, base.join("link")).unwrap();
+        assert!(roots_own(&base.join("link")).is_err(), "a link");
+        chown(&dir, Some(1000), None).unwrap();
+        assert!(roots_own(&dir).is_err(), "a user's folder");
+        assert!(roots_own(&base.join("no/run")).is_err(), "cannot be made");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

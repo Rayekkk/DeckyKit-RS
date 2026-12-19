@@ -51,6 +51,7 @@ fn a_placed_file_is_recorded_with_its_hash_and_taken_back() {
         json!(crate::fs::sha256(b"ours"))
     );
     assert_eq!(g.on_disk().entries["620"]["name"], json!("Portal 2"));
+    assert!(g.on_disk().entries["620"].get("pending").is_none());
     // ours: written over
     assert_eq!(
         g.record.place("620", "dxgi.dll", b"newer").unwrap(),
@@ -179,6 +180,35 @@ fn a_damaged_record_refuses_every_change() {
 }
 
 #[test]
+fn an_entry_of_another_shape_is_damage_and_never_added() {
+    let mut g = game();
+    let path = g.dir.join("installed.json");
+    let good = json!({"target_dir": "/x", "files": {"a.dll": "00"}, "pending": {"b.dll": "11"}});
+    for (key, field, value) in [
+        ("", "name", json!("an empty key")),
+        ("621", "target_dir", json!(1)),
+        ("621", "files", json!({"a.dll": 1})),
+        ("621", "files", json!(["a.dll"])),
+        ("621", "pending", json!({"b.dll": null})),
+    ] {
+        let mut entry = good.clone();
+        entry[field] = value;
+        let case = format!("{key:?} {entry}");
+        let before = (g.record.entries.clone(), std::fs::read(&path).unwrap());
+        assert!(g.record.add(key, entry.clone()).is_err(), "{case}");
+        assert_eq!(g.record.entries, before.0, "{case}");
+        assert_eq!(std::fs::read(&path).unwrap(), before.1, "{case}");
+        let damaged = g.dir.join("damaged.json");
+        std::fs::write(&damaged, json!({key: entry}).to_string()).unwrap();
+        let mut record = Record::open(damaged, "The list", None);
+        assert!(!record.problem.is_empty(), "{case}");
+        assert!(record.add("622", good.clone()).is_err(), "{case}");
+    }
+    g.record.add("621", good).unwrap();
+    assert_eq!(g.on_disk().files("621"), g.record.files("621"));
+}
+
+#[test]
 fn a_validator_sees_the_plugins_own_fields() {
     let g = game();
     let validate = |data: &Value| match data["620"].get("name") {
@@ -262,6 +292,12 @@ fn a_full_disk_at_any_step_of_place_leaves_record_and_folder_consistent() {
         fault::clear();
         if placed {
             assert!(g.file("dxgi.dll").exists(), "step {k}");
+        } else if !g.file("dxgi.dll").exists() {
+            assert_eq!(
+                g.record.files("620"),
+                [""; 0],
+                "step {k}: nothing to take back"
+            );
         }
         let on_disk = g.on_disk();
         // the file never exists without its record line
@@ -309,6 +345,16 @@ fn a_recorded_file_replaced_by_a_link_is_never_written_through_or_removed() {
         Taken::Changed
     );
     assert!(g.file("dxgi.dll").is_symlink());
+    // also when it leads to the very content the plugin wrote
+    g.record.place("620", "d3d12.dll", b"ours").unwrap();
+    std::fs::write(&outside, b"ours").unwrap();
+    std::fs::remove_file(g.file("d3d12.dll")).unwrap();
+    std::os::unix::fs::symlink(&outside, g.file("d3d12.dll")).unwrap();
+    assert_eq!(
+        g.record.take_back("620", "d3d12.dll").unwrap(),
+        Taken::Changed
+    );
+    assert!(g.file("d3d12.dll").is_symlink() && outside.exists());
 }
 
 fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {

@@ -102,7 +102,7 @@ fn github(release: &Value, zip: &[u8]) {
     });
 }
 
-fn requests() -> Vec<(String, Vec<String>, Redirects, Duration)> {
+fn requests() -> Vec<Made> {
     FAKE.with(|f| f.borrow().1.clone())
 }
 
@@ -353,7 +353,9 @@ fn metadata_without_redirects_and_the_zip_only_from_github_hosts() {
             API.into(),
             vec!["api.github.com".to_owned()],
             Redirects::Never,
-            Duration::from_secs(20)
+            Duration::from_secs(20),
+            1 << 20,
+            true
         )
     );
     let redirects = Redirects::To(vec![
@@ -363,6 +365,11 @@ fn metadata_without_redirects_and_the_zip_only_from_github_hosts() {
     assert_eq!(
         (made[1].1.len(), made[1].2.clone(), made[1].3),
         (3, redirects, Duration::from_secs(120))
+    );
+    assert_eq!(
+        (made[1].4, made[1].5),
+        (zip.len(), true),
+        "no more than the ZIP, and cancellable"
     );
 }
 
@@ -435,6 +442,67 @@ fn limits_are_kept() {
         refused(&small, &files("1.2.0")),
         "The release ZIP expands beyond the size limit."
     );
+}
+
+#[test]
+fn the_limits_hold_to_the_byte() {
+    let home = TempDir::new();
+    let mut config = Config::new(REPO, "DeckyLS", "DeckyLS", "1.1.0", &home.0);
+    let all = files("1.2.0");
+    let total: u64 = all.iter().map(|(_, d)| d.len() as u64).sum();
+    for (members, expanded, ok) in [(7, total, true), (6, total, false), (7, total - 1, false)] {
+        config.max_members = members;
+        config.max_expanded = expanded;
+        let limited = Updates::new(config.clone());
+        let zip = zip_of(&all);
+        assert_eq!(
+            limited.validate(&zip, "1.2.0").is_ok(),
+            ok,
+            "{members} {expanded}"
+        );
+    }
+    let updates = updates(&home.0);
+    let unsafe_entry = "The release ZIP contains an unsafe or unsupported entry.";
+    for (name, ok) in [
+        (format!("DeckyLS/{}", "a".repeat(1016)), true),
+        (format!("DeckyLS/{}", "a".repeat(1017)), false),
+        ("DeckyLS/a b.txt".to_owned(), true),
+    ] {
+        let mut more = files("1.2.0");
+        more.push((name.clone(), b"x".to_vec()));
+        let result = updates.validate(&zip_of(&more), "1.2.0");
+        assert_eq!(result.is_ok(), ok, "{} characters", name.chars().count());
+        if !ok {
+            assert_eq!(result.unwrap_err().message(), unsafe_entry);
+        }
+    }
+    for (size, ok) in [(65536, true), (65537, false)] {
+        let mut padded = files("1.2.0");
+        let text = &mut padded[2].1;
+        text.resize(size, b' ');
+        let result = updates.validate(&zip_of(&padded), "1.2.0");
+        assert_eq!(result.is_ok(), ok, "a plugin.json of {size} bytes");
+    }
+    for (len, ok) in [(20, true), (19, false)] {
+        let mut short = files("1.2.0");
+        short[6].1.truncate(len);
+        assert_eq!(
+            updates.validate(&zip_of(&short), "1.2.0").is_ok(),
+            ok,
+            "an ELF of {len} bytes"
+        );
+    }
+    for (key, value) in [("main", "other.py"), ("bin", "dist/other.js")] {
+        let mut entry = files("1.2.0");
+        let mut plugin: Value = serde_json::from_slice(&entry[2].1).unwrap();
+        plugin[key] = json!(value);
+        entry[2].1 = plugin.to_string().into_bytes();
+        assert_eq!(
+            refused(&updates, &entry),
+            "The release ZIP contains a different plugin or entry point.",
+            "{key}"
+        );
+    }
 }
 
 #[test]
@@ -577,6 +645,20 @@ fn nothing_is_kept_when_the_zip_is_bad_or_the_hash_differs() {
     assert!(!home.join("Downloads").join("DeckyLS-1.2.0.zip").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_downloads_folder_it_makes_is_the_users_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = TempDir::new();
+    let zip = zip_of(&files("1.2.0"));
+    github(&release("1.2.0", &zip), &zip);
+    assert_eq!(block_on(updates(&home.0).download("1.2.0"))["ok"], true);
+    let folder = home.join("Downloads");
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let file = folder.join("DeckyLS-1.2.0.zip");
+    assert_eq!((mode(&file), mode(&folder)), (0o644, 0o700));
+}
+
 #[test]
 fn a_verified_file_is_reused_and_another_one_replaced() {
     let home = TempDir::new();
@@ -591,6 +673,15 @@ fn a_verified_file_is_reused_and_another_one_replaced() {
     std::fs::write(&path, b"someone else's").unwrap();
     assert_eq!(block_on(updates.download("1.2.0"))["ok"], true);
     assert_eq!(std::fs::read(&path).unwrap(), zip);
+    let mut same_size = zip.clone();
+    *same_size.last_mut().unwrap() ^= 1;
+    std::fs::write(&path, &same_size).unwrap();
+    assert_eq!(block_on(updates.download("1.2.0"))["ok"], true);
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        zip,
+        "the same size is not the same file"
+    );
     assert_eq!(block_on(updates.download("1.2.0"))["ok"], true);
     let outcomes: Vec<Value> = events
         .borrow()
@@ -598,7 +689,7 @@ fn a_verified_file_is_reused_and_another_one_replaced() {
         .filter(|e| e.0 == "download")
         .map(|e| e.1["outcome"].clone())
         .collect();
-    assert_eq!(outcomes, [json!("saved"), json!("reused")]);
+    assert_eq!(outcomes, [json!("saved"), json!("saved"), json!("reused")]);
     let fields: Vec<String> = events.borrow()[0].1.keys().cloned().collect();
     assert_eq!(
         fields,
@@ -698,6 +789,43 @@ mod root {
         let answer = block_on(updates(&home.0).download("1.2.0"));
         assert_eq!(answer["ok"], false, "{answer}");
         assert!(std::fs::read_dir(&elsewhere.0).unwrap().next().is_none());
+        std::fs::remove_file(home.join("Downloads")).unwrap();
+        // neither is a link where the ZIP goes: refused, and what it leads to stays
+        std::fs::create_dir(home.join("Downloads")).unwrap();
+        chown(&home.join("Downloads"), user());
+        std::fs::write(elsewhere.join("victim"), b"theirs").unwrap();
+        symlink(elsewhere.join("victim"), &path).unwrap();
+        let answer = block_on(updates(&home.0).download("1.2.0"));
+        assert_eq!(answer["ok"], false, "{answer}");
+        assert!(path.is_symlink());
+        assert_eq!(std::fs::read(elsewhere.join("victim")).unwrap(), b"theirs");
+        std::fs::remove_file(&path).unwrap();
+        // a verified ZIP there is used again
+        for outcome in ["saved", "reused"] {
+            let heard = Rc::new(std::cell::RefCell::new(Value::Null));
+            let last = heard.clone();
+            let updates =
+                updates(&home.0).on_event(move |_, f| *last.borrow_mut() = f["outcome"].clone());
+            let answer = block_on(updates.download("1.2.0"));
+            assert_eq!(answer["ok"], true, "{answer}");
+            assert_eq!(*heard.borrow(), outcome);
+            assert_eq!(std::fs::read(&path).unwrap(), zip);
+        }
+        // a folder of another user
+        chown(&home.join("Downloads"), user() + 1);
+        let answer = block_on(updates(&home.0).download("1.2.0"));
+        assert_eq!(
+            answer["error"],
+            "The Downloads folder does not belong to the user."
+        );
+        // nor another user's than the plugin says
+        let mut config = Config::new(REPO, "DeckyLS", "DeckyLS", "1.1.0", &home.0);
+        config.uid = Some(user() + 1);
+        let answer = block_on(Updates::new(config).log_to(|_, _| {}).download("1.2.0"));
+        assert_eq!(
+            answer["error"],
+            "The user's home folder could not be verified."
+        );
         // home must not be root's
         let roots = TempDir::new();
         let answer = block_on(updates(&roots.0).download("1.2.0"));
@@ -705,5 +833,44 @@ mod root {
             answer["error"],
             "The user's home folder could not be verified."
         );
+    }
+
+    /// Needs root: `--ignored owners` as root (build/check-rust.sh).
+    #[test]
+    #[ignore]
+    fn owners_as_root_the_users_own_choice_of_downloads_counts_and_nobody_elses() {
+        let choice = "XDG_DOWNLOAD_DIR=\"$HOME/Pobrane\"\n";
+        let padded = format!("{choice}{}", "#".repeat(8193 - choice.len()));
+        for (case, text, folder) in [
+            ("the user's", choice, "Pobrane"),
+            ("root's file", choice, "Downloads"),
+            ("root's folder", choice, "Downloads"),
+            ("a link", choice, "Downloads"),
+            ("too large", &padded, "Downloads"),
+        ] {
+            let home = TempDir::new();
+            chown(&home.0, user());
+            let (config, file) = (home.join(".config"), home.join(".config/user-dirs.dirs"));
+            std::fs::create_dir(&config).unwrap();
+            std::fs::write(&file, text).unwrap();
+            if case != "root's folder" {
+                chown(&config, user());
+            }
+            if case != "root's file" {
+                chown(&file, user());
+            }
+            if case == "a link" {
+                std::fs::rename(&file, home.join("real")).unwrap();
+                symlink(home.join("real"), &file).unwrap();
+            }
+            let zip = zip_of(&files("1.2.0"));
+            github(&release("1.2.0", &zip), &zip);
+            let answer = block_on(updates(&home.0).download("1.2.0"));
+            assert_eq!(answer["ok"], true, "{case}: {answer}");
+            assert!(
+                home.join(folder).join("DeckyLS-1.2.0.zip").exists(),
+                "{case}"
+            );
+        }
     }
 }
