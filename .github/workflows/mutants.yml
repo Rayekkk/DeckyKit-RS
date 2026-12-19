@@ -39,8 +39,9 @@ on:
 permissions:
   contents: read
 
+# A new run replaces one of the same scope only: a large scope can be split over runs that go side by side.
 concurrency:
-  group: mutants-${{ inputs.repo }}
+  group: mutants-${{ inputs.repo }}-${{ inputs.files }}${{ inputs.since }}
   cancel-in-progress: true
 
 env:
