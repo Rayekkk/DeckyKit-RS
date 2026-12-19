@@ -13,7 +13,8 @@ repo=$PWD
 rust=backend
 [ -f backend/Cargo.toml ] || rust=.
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+# A test that was killed may leave a folder it had locked; cleaning up never changes the result of the part.
+trap 'chmod -R u+rwX "$tmp" || true; rm -rf "$tmp" || true' EXIT
 
 # --workspace: without it a file of another crate matches nothing, silently. Not in test helpers: cargo-mutants skips
 # #[cfg(test)], but not a `cfg(all(test, unix))` module in its own file.
