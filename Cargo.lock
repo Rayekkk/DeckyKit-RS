@@ -130,7 +130,7 @@ dependencies = [
 
 [[package]]
 name = "deckykit"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "bytes",
  "deckykit",
@@ -165,7 +165,7 @@ dependencies = [
 
 [[package]]
 name = "dk-plugin"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "libc",
  "serde",

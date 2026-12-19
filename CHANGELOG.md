@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.1] - 2026-12-19
 
 ### ✨ Added
 - **Checks:** `plugin-checks.yml` also runs the Rust tests on an aarch64 machine when `plugin.json` lists an aarch64
