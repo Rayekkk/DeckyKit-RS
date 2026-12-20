@@ -4,6 +4,7 @@
 #
 # The run is named "<repo> <commit>"; each machine keeps caught.txt, missed.txt, timeout.txt and unviable.txt of its part
 # as the artifact mutants-<part>. A surviving mutant does not fail the run, a part that could not be tested does.
+# Such a part alone is tested again, spread over many machines, with the same scope and `repeat`, e.g. 15/20.
 # Guarantees: every action pinned by commit SHA, cargo-mutants by SHA-256; the token can only read; no credentials kept
 # in the checkouts; the inputs are checked and reach the scripts as variables, never as part of a command.
 name: Mutants
@@ -35,6 +36,9 @@ on:
       since:
         description: Or the code changed since this commit (40 hex digits)
         default: ''
+      repeat:
+        description: Only this part of an earlier run with the same scope, as part/number of its parts, e.g. 15/20
+        default: ''
 
 permissions:
   contents: read
@@ -42,6 +46,7 @@ permissions:
 env:
   FILES: ${{ inputs.files }}
   SINCE: ${{ inputs.since }}
+  REPEAT: ${{ inputs.repeat }}
   MUTANTS_VERSION: 27.1.0
   MUTANTS_SHA256: dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e
 
@@ -61,6 +66,7 @@ jobs:
           [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit: 40 hex digits"; exit 1; }
           [[ $SINCE =~ ^([0-9a-f]{40})?$ ]] || { echo "::error::since: 40 hex digits"; exit 1; }
           [[ $FILES =~ ^[A-Za-z0-9_./*\ -]*$ ]] || { echo "::error::files: paths separated by spaces"; exit 1; }
+          [[ $REPEAT =~ ^([0-9]{1,2}/[1-9][0-9]?)?$ ]] || { echo "::error::repeat: part/parts, e.g. 15/20"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: kit
@@ -79,14 +85,17 @@ jobs:
         working-directory: code
         run: |
           bash ../kit/tools/mutants.sh list > "$RUNNER_TEMP/mutants.txt"
-          count=$(wc -l < "$RUNNER_TEMP/mutants.txt")
+          # part i of n holds the mutants i, i+n, i+2n…, so part i of n split in k is the parts i, i+n… of n*k
+          IFS=/ read -r first step <<< "${REPEAT:-0/1}"
+          count=$(awk -v i="$first" -v n="$step" '(NR - 1) % n == i' "$RUNNER_TEMP/mutants.txt" | wc -l)
           [ "$count" -gt 0 ] || { echo "::error::no mutant in scope"; exit 1; }
-          # at least 20 for each machine, which first builds and tests the unchanged code; 20 machines leave the rest of
-          # the account's limit to the checks of other repositories
-          parts=$(((count + 19) / 20))
+          # at least 20 for each machine, which first builds and tests the unchanged code (5 when a part is repeated: there
+          # the wait matters more); 20 machines leave the rest of the account's limit to the checks of other repositories
+          least=$([ -n "$REPEAT" ] && echo 5 || echo 20)
+          parts=$(((count + least - 1) / least))
           parts=$((parts > 20 ? 20 : parts))
-          echo "total=$parts" >> "$GITHUB_OUTPUT"
-          echo "parts=[$(seq -s, 0 $((parts - 1)))]" >> "$GITHUB_OUTPUT"
+          echo "total=$((step * parts))" >> "$GITHUB_OUTPUT"
+          echo "parts=[$(seq -s, "$first" "$step" $((first + step * (parts - 1))))]" >> "$GITHUB_OUTPUT"
           echo "$count mutants on $parts machines" >> "$GITHUB_STEP_SUMMARY"
 
   test:
