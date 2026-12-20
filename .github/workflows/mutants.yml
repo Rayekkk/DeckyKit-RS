@@ -26,6 +26,7 @@ on:
           - DeckyEQ
           - SpotiDeck
           - LegionGo2Companion
+          - Ayaneo3Companion
           - DeckyBlackout
       commit:
         description: Commit (40 hex digits), already pushed
