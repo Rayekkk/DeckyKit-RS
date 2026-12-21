@@ -4,6 +4,7 @@
 
 use std::io::Write as _;
 
+use proptest::prelude::*;
 use sha2::Digest;
 use zip::write::SimpleFileOptions;
 
@@ -739,6 +740,176 @@ fn a_disk_error_is_a_message_without_the_path() {
         "{error}"
     );
     assert!(!error.contains(&*home.0.to_string_lossy()));
+}
+
+proptest! {
+    /// Every branch of `Updates::parse`: generated GitHub release answers with their assets, flags,
+    /// page, body and asset flaws (0 is a correct asset; 1..=9 break one rule each).
+    #[test]
+    fn generated_github_release_answers_follow_the_update_contract(
+        major in 0u32..=3,
+        minor in 0u32..=9,
+        patch in 0u32..=20,
+        prefixed in any::<bool>(),
+        draft in any::<bool>(),
+        prerelease in any::<bool>(),
+        right_page in any::<bool>(),
+        body in prop::option::of(
+            prop::collection::vec("[ -~]{0,120}", 0..=30).prop_map(|lines| lines.join("\n"))
+        ),
+        asset_specs in prop::collection::vec(
+            (0u8..=9, 1i64..=(32 << 20), "[0-9a-fA-F]{64}"),
+            0..=3
+        ),
+        duplicate in any::<bool>(),
+    ) {
+        let home = TempDir::new();
+        let updates = updates(&home.0);
+        let version = format!("{major}.{minor}.{patch}");
+        let tag = format!("{}{version}", if prefixed { "v" } else { "" });
+        let base = format!("https://github.com/{REPO}/releases");
+        let expected_name = format!("DeckyLS-{version}.zip");
+        let expected_url = format!("{base}/download/{tag}/{expected_name}");
+        let mut assets: Vec<(Value, bool)> = Vec::new();
+        for (flaw, size, hex) in &asset_specs {
+            let mut asset = json!({
+                "url": format!("https://api.github.com/repos/{REPO}/releases/assets/1"),
+                "id": 1,
+                "name": expected_name.clone(),
+                "state": "uploaded",
+                "content_type": "application/zip",
+                "size": size,
+                "download_count": 0,
+                "digest": format!("sha256:{hex}"),
+                "browser_download_url": expected_url.clone(),
+                "uploader": {"login": "github-actions[bot]", "id": 41898282, "type": "Bot"},
+            });
+            match flaw {
+                1 => asset["name"] = json!(format!("{expected_name}.sig")),
+                2 => asset["state"] = json!("starter"),
+                3 => asset["size"] = json!(0),
+                4 => asset["size"] = json!((32 << 20) + 1),
+                5 => asset["size"] = json!("12"),
+                6 => asset["digest"] = json!(format!("sha256:{}", &hex[..63])),
+                7 => {
+                    let other_tag = if prefixed { version.clone() } else { format!("v{version}") };
+                    asset["browser_download_url"] =
+                        json!(format!("{base}/download/{other_tag}/{expected_name}"));
+                }
+                8 => asset = json!({"name": expected_name.clone()}),
+                9 => asset["browser_download_url"] =
+                    json!(format!("https://github.com/someone/else/releases/download/{tag}/{expected_name}")),
+                _ => {}
+            }
+            assets.push((asset, *flaw == 0));
+        }
+        if duplicate && !assets.is_empty() {
+            assets.push(assets[0].clone());
+        }
+        let assets_json: Vec<Value> = assets.iter().map(|(asset, _)| asset.clone()).collect();
+
+        let expected_notes = if body.as_deref().is_some_and(|b| !b.trim().is_empty()) {
+            let mut lines = Vec::new();
+            let mut used = 0;
+            for line in body.as_deref().unwrap().trim().lines() {
+                used += line.chars().count() + 1;
+                if used > NOTES_MAX + 1 {
+                    break;
+                }
+                lines.push(line);
+            }
+            (!lines.is_empty()).then(|| lines.join("\n"))
+        } else {
+            None
+        };
+        let html_url = if right_page {
+            format!("{base}/tag/{tag}")
+        } else {
+            format!("https://github.com/someone/else/releases/tag/{tag}")
+        };
+        let data = json!({
+            "url": format!("https://api.github.com/repos/{REPO}/releases/1"),
+            "id": 1,
+            "node_id": "RE_kwDO",
+            "tag_name": tag,
+            "target_commitish": "rust-rc",
+            "name": format!("DeckyLS {version}"),
+            "draft": draft,
+            "prerelease": prerelease,
+            "created_at": "2026-12-21T00:00:00Z",
+            "published_at": "2026-12-21T00:00:00Z",
+            "html_url": html_url,
+            "body": body,
+            "assets": assets_json,
+            "tarball_url": format!("{base}/tarball/{tag}"),
+            "zipball_url": format!("{base}/zipball/{tag}"),
+            "author": {"login": "github-actions[bot]", "id": 41898282, "type": "Bot"},
+        });
+
+        let parsed = Updates::parse(&updates, &data);
+        if draft || prerelease {
+            let error = parsed.expect_err("a draft or pre-release is not a stable release");
+            prop_assert!(error.is_refusal());
+            prop_assert_eq!(error.message(), "Only published stable releases can be downloaded.");
+        } else if !right_page {
+            let error = parsed.expect_err("another repository's release is not this plugin's");
+            prop_assert!(error.is_refusal());
+            prop_assert_eq!(error.message(), "The release does not belong to this plugin's repository.");
+        } else {
+            let (view, release) = parsed.expect("a well-formed GitHub release answer is parsed");
+            let available = (major, minor, patch) > (1, 1, 0);
+            prop_assert_eq!(view["ok"].clone(), json!(true));
+            prop_assert_eq!(view["current_version"].clone(), json!("1.1.0"));
+            prop_assert_eq!(view["latest_version"].clone(), json!(version));
+            prop_assert_eq!(view["update_available"].clone(), json!(available));
+            let notes = expected_notes.filter(|_| available);
+            prop_assert_eq!(view.get("notes").and_then(Value::as_str), notes.as_deref());
+
+            let matching: Vec<&(Value, bool)> = assets
+                .iter()
+                .filter(|(asset, _)| asset["name"].as_str() == Some(expected_name.as_str()))
+                .collect();
+            let downloadable = matching.len() == 1 && matching[0].1;
+            prop_assert_eq!(view["download_available"].clone(), json!(downloadable && available));
+            if matching.len() != 1 {
+                prop_assert!(release.is_none());
+                if available {
+                    prop_assert_eq!(
+                        view["message"].clone(),
+                        json!(format!("The release has no single {expected_name} yet."))
+                    );
+                } else {
+                    prop_assert!(view.get("message").is_none());
+                }
+            } else if !downloadable {
+                prop_assert!(release.is_none());
+                if available {
+                    prop_assert_eq!(
+                        view["message"].clone(),
+                        json!("The release ZIP has no trusted size, address or SHA-256 yet.")
+                    );
+                } else {
+                    prop_assert!(view.get("message").is_none());
+                }
+            } else {
+                let asset = &matching[0].0;
+                let size = asset["size"].as_i64().unwrap() as usize;
+                let sha256 = asset["digest"].as_str().unwrap().strip_prefix("sha256:").unwrap().to_ascii_lowercase();
+                prop_assert_eq!(view["asset_name"].clone(), json!(expected_name));
+                prop_assert_eq!(view["size"].clone(), json!(size));
+                prop_assert_eq!(view["url"].clone(), json!(expected_url));
+                prop_assert_eq!(view["sha256"].clone(), json!(sha256));
+                prop_assert_eq!(view["plugin"].clone(), json!("DeckyLS"));
+                prop_assert!(view.get("message").is_none());
+                let release = release.expect("a trusted asset makes a release");
+                prop_assert_eq!(&release.version, &version);
+                prop_assert_eq!(&release.name, &expected_name);
+                prop_assert_eq!(&release.url, &expected_url);
+                prop_assert_eq!(release.size, size);
+                prop_assert_eq!(&release.sha256, &sha256);
+            }
+        }
+    }
 }
 
 #[cfg(unix)]
