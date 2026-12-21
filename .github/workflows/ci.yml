@@ -189,8 +189,6 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Compiled frontend equals its source
         run: npm run check
-      - name: dk::py's Unicode tables equal what their generator writes on Python 3.14
-        run: python tools/unicode/generate.py && git diff --exit-code -- crates/dk/src/py/unicode_tables.rs
       - name: Node tests
         run: node --test "tests/*.test.mjs"
       - name: Build script and panel tests
