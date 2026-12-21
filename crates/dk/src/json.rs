@@ -230,6 +230,7 @@ fn write_str(out: &mut String, s: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use serde_json::json;
 
     #[test]
@@ -296,5 +297,41 @@ mod tests {
             (e.name(), e.message()),
             (DAMAGED, "the root is not a JSON object")
         );
+    }
+
+    fn finite() -> impl Strategy<Value = Value> {
+        let leaf = prop_oneof![
+            Just(Value::Null),
+            any::<bool>().prop_map(Value::Bool),
+            any::<i64>().prop_map(|n| json!(n)),
+            any::<u64>().prop_map(|n| json!(n)),
+            any::<f64>()
+                .prop_filter("finite", |f| f.is_finite())
+                .prop_map(|f| json!(f)),
+            "\\PC{0,8}".prop_map(Value::String),
+            "[\\x00-\\x1f\"\\\\]{0,4}".prop_map(Value::String),
+        ];
+        leaf.prop_recursive(4, 32, 4, |inner| {
+            prop_oneof![
+                prop::collection::vec(inner.clone(), 0..4).prop_map(Value::Array),
+                prop::collection::vec(("\\PC{0,4}", inner), 0..4)
+                    .prop_map(|pairs| Value::Object(pairs.into_iter().collect())),
+            ]
+        })
+    }
+
+    proptest! {
+        #[test]
+        fn generated_values_round_trip(value in finite()) {
+            let text = crate::json::dumps(&value, None);
+            prop_assert_eq!(crate::json::parse(text.as_bytes(), None).unwrap(), value.clone());
+            let indented = crate::json::dumps(&value, Some(2));
+            prop_assert_eq!(crate::json::parse(indented.as_bytes(), None).unwrap(), value);
+        }
+
+        #[test]
+        fn arbitrary_bytes_never_panic(data in prop::collection::vec(any::<u8>(), 0..512)) {
+            let _ = crate::json::parse(&data, None);
+        }
     }
 }
