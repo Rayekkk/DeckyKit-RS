@@ -49,6 +49,8 @@ else
         | sed -e 's/"executable":"//' -e 's/"$//' -e 's#\\\\#/#g' -e 's#^\([A-Za-z]\):#/mnt/\L\1#' \
         | grep -E -- '-[0-9a-f]{16}$' > "$list"  # test harnesses only
     [ -s "$list" ] || failed+=("no Linux test binaries built")
+    # deliberate: the script is expanded by the inner bash -c that receives it below, not here.
+    # shellcheck disable=SC2016
     script='ok=0; while IFS= read -r t; do r=$("$t" 2>&1 | grep -E "test result|panicked"); echo "Linux $(basename "$t"): $r";
             echo "$r" | grep -q "test result: ok" || ok=1; done; exit $ok'
     MSYS_NO_PATHCONV=1 wsl.exe -e bash -c "$script" < "$list" || failed+=("tests (Linux, WSL)")
