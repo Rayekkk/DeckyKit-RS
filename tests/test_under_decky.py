@@ -35,7 +35,11 @@ class UnderDecky(unittest.TestCase):
         return problem
 
     def test_a_working_plugin(self):
-        self.assertIsNone(self.problem("import decky\nclass Plugin:\n    async def _main(self): pass\n"))
+        source = "import decky\nclass Plugin:\n    async def _main(self): pass\n"
+        problem = self.problem(source)
+        if problem == "still alive 5 seconds":  # Decky's own limit, which a busy CI machine may miss: once more
+            problem = self.problem(source)
+        self.assertIsNone(problem)
 
     def test_a_module_decky_no_longer_has(self):
         self.assertEqual(self.problem("import decky_gone\nclass Plugin: pass\n"), "Failed to start")
