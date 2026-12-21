@@ -12,6 +12,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "build" / "check-rust.sh"
 CARGO = """#!/bin/bash
 case "$*" in
     *--no-run*) [ "$CASE" = none ] || echo "{\\"executable\\":\\"$ROOT/t-0123456789abcdef\\"}" ;;
+    clippy*) [[ "$*" == *--workspace*"-D warnings -D clippy::allow_attributes_without_reason" ]] ;;
     deny*) echo "advisories ok, bans ok, licenses ok, sources ok" ;;
     test*) echo "test result: ok. 5 passed" ;;
 esac

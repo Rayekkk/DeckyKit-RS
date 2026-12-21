@@ -66,7 +66,7 @@ mod fault {
 
     use crate::Error;
 
-    #[allow(dead_code)] // the steps a platform does not take
+    #[allow(dead_code, reason = "a platform does not take every step")]
     pub(crate) enum Step {
         Folder,
         Open,

@@ -16,11 +16,13 @@ cd "$root" || exit 1
 musl=x86_64-unknown-linux-musl
 failed=()
 windows=0
+# every silenced warning says why: #[allow(lint, reason = "…")]
+lints=(-D warnings -D clippy::allow_attributes_without_reason)
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) windows=1 ;; esac
 
 cargo fmt --all -- --check >/dev/null || failed+=("cargo fmt (run: cargo fmt --all in $root)")
-cargo clippy --all-targets --locked -q --target $musl -- -D warnings || failed+=("clippy (Linux)")
-[ $windows = 1 ] && { cargo clippy --all-targets --locked -q -- -D warnings || failed+=("clippy (Windows)"); }
+cargo clippy --workspace --all-targets --locked -q --target $musl -- "${lints[@]}" || failed+=("clippy (Linux)")
+[ $windows = 1 ] && { cargo clippy --workspace --all-targets --locked -q -- "${lints[@]}" || failed+=("clippy (Windows)"); }
 
 # A result is needed: a test program that crashed prints none. <<<, not a pipe: with pipefail, grep -q closing the pipe
 # early would turn a failure in a long output into a pass.

@@ -55,7 +55,7 @@ pub fn amdgpu_info(node: &Path, query: u32, out: &mut [u8]) -> Result<(), Error>
     // SAFETY: `request` is the 32-byte struct the ioctl's number names, alive for the call; the driver reads it and
     // writes at most `size` bytes to `pointer`, which is `out`, borrowed mutably for the whole call; the descriptor
     // is open until `file` drops after it.
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "no safe wrapper has this ioctl")]
     let done = unsafe {
         nix::libc::ioctl(
             file.as_raw_fd(),
@@ -85,7 +85,7 @@ pub fn die_with_plugin(command: &mut tokio::process::Command) {
         // SAFETY: the closure runs in the forked child before exec and only makes two system calls (prctl, getppid),
         // both async-signal-safe; it allocates nothing (an errno becomes an io::Error without a heap) and touches no
         // lock or memory of the parent.
-        #[allow(unsafe_code)]
+        #[allow(unsafe_code, reason = "pre_exec is unsafe by its signature")]
         unsafe {
             command.pre_exec(move || {
                 nix::sys::prctl::set_pdeathsig(nix::sys::signal::Signal::SIGTERM)
