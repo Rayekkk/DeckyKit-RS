@@ -40,6 +40,10 @@ testing = []
 # Steam's files (dk::steam).
 steam = []
 
+# flate2 is imported only by zip; this crate selects its pure-Rust backend for the update feature.
+[package.metadata.cargo-machete]
+ignored = ["flate2"]
+
 [dev-dependencies]
 deckykit = { path = ".", features = ["testing", "steam", "net", "update"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
