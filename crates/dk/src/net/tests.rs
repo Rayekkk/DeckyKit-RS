@@ -9,6 +9,8 @@ use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::rustls::pki_types::pem::PemObject;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
+use proptest::prelude::*;
+
 use super::*;
 
 const CA: &[u8] = include_bytes!("../../testdata/tls/ca.pem");
@@ -358,6 +360,38 @@ fn urls_are_normalized_like_in_decky() {
         url("https://a.b/%41%2f%7e%zz%4?q=%20%2B%41"),
         "https://a.b/A%2F~%25zz%254?q=%20%2BA"
     );
+}
+
+fn address() -> impl Strategy<Value = String> {
+    let host = prop_oneof![
+        "[A-Za-z0-9._-]{1,24}",
+        Just(String::from("[::1]")),
+        Just(String::new()),
+    ];
+    (
+        prop_oneof![Just("https"), Just("HTTPS"), Just("http")],
+        host,
+        prop::option::of(any::<u16>()),
+        "[A-Za-z0-9/._~%?#&=@:+\\[\\]-]{0,48}",
+    )
+        .prop_map(|(scheme, host, port, rest)| {
+            format!(
+                "{scheme}://{host}{}{rest}",
+                port.map_or_else(String::new, |port| format!(":{port}"))
+            )
+        })
+}
+
+proptest! {
+    #[test]
+    fn generated_addresses_parse_without_panicking(text in prop_oneof![address(), any::<String>()]) {
+        if let Some(url) = Url::parse(&text) {
+            prop_assert!(!url.host.is_empty());
+            prop_assert!(url.target.starts_with('/'));
+            let again = format!("https://{}{}", url.host_header(), url.target);
+            prop_assert_eq!(Url::parse(&again), Some(url));
+        }
+    }
 }
 
 #[test]
