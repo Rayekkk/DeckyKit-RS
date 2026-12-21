@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+### ✨ Added
+- **Backend:** a panic anywhere in the backend, also in a background task, leaves one ERROR line in the plugin's log with
+  the file and line. The panic's message goes only to stderr, because it may hold a path or a secret; before, the log
+  had the message of a panic in `on_main` and nothing about one in a background task.
+
+### 🔧 Changed
+- **Checks:** `check-rust.sh` runs clippy on every crate of the workspace, and an `#[allow(…)]` or `#[expect(…)]` without
+  a `reason` fails it. A plugin adds the missing reasons when it moves to this version.
+- **Checks:** Ayaneo3Companion is built and tested against every change here.
+
+### 🐛 Fixed
+- **Backend:** a number with a long fraction in a JSON file is read exactly; its last digit could change before.
+
 ## [0.5.0] - 2026-12-21
 
 ### 🗑️ Removed
