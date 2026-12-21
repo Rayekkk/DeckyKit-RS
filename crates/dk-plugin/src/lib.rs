@@ -37,7 +37,10 @@
 //! it before any step. With `DRL_PLUGIN_LOG` (the shim) it logs to that file.
 
 #![warn(missing_docs)]
-#![cfg_attr(not(unix), allow(dead_code))] // nothing serves the socket there
+#![cfg_attr(
+    not(unix),
+    allow(dead_code, reason = "nothing serves the socket there")
+)]
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -193,6 +196,7 @@ impl Plugin {
     /// serve the socket `DRL_PLUGIN_SOCKET`.
     #[cfg(unix)]
     pub fn run(self) -> ! {
+        log_panics();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build();
@@ -263,6 +267,19 @@ impl Plugin {
         };
         Some(json!({"type": 1, "res": res, "success": success, "id": id}).to_string())
     }
+}
+
+/// A panic anywhere, a task nobody waits for included, leaves its place in the plugin's log. Not its message, which may
+/// hold a path or a secret: that goes only to stderr, with the handler there was before.
+#[cfg(unix)]
+fn log_panics() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        if let Some(at) = panic.location() {
+            error!("panicked at {}:{}", at.file(), at.line());
+        }
+        before(panic);
+    }));
 }
 
 #[derive(Default)]
@@ -345,19 +362,7 @@ async fn serve(plugin: Plugin) -> End {
     };
     once(&plugin.migration).await;
     let main = plugin.main.clone();
-    tokio::task::spawn_local(async move {
-        if let Err(err) = tokio::task::spawn_local(async move { once(&main).await }).await
-            && err.is_panic()
-        {
-            let payload = err.into_panic();
-            let msg = payload
-                .downcast_ref::<&str>()
-                .copied()
-                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-                .unwrap_or("non-string panic payload");
-            error!("on_main panicked: {msg}");
-        }
-    });
+    tokio::task::spawn_local(async move { once(&main).await });
     let state = Rc::new(State::default());
     let (shim_gone, mut gone) = mpsc::unbounded_channel::<()>();
     let mut first = true;

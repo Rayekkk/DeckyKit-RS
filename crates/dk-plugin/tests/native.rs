@@ -7,7 +7,7 @@
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant, SystemTime};
 
 use dk_plugin::{Value, json};
@@ -68,7 +68,7 @@ impl Backend {
             .env("DECKY_PLUGIN_RUNTIME_DIR", place.join("data"))
             .env("DECKY_PLUGIN_LOG_DIR", place.join("logs"))
             .envs(env.iter().copied())
-            .stderr(Stdio::null())
+            .stderr(std::fs::File::create(place.join("stderr.txt")).unwrap())
             .spawn()
             .expect("cargo builds the example with the tests");
         Self { child, socket }
@@ -268,11 +268,48 @@ fn it_keeps_a_log_of_its_own_and_the_four_before() {
     assert_eq!(names, ["1.log", "2.log", "3.log", "4.log", "9.txt"]);
     assert_eq!(own.len(), 1, "{own:?}");
     let text = std::fs::read_to_string(logs.join(&own[0])).unwrap();
-    assert!(
-        text.contains("on_main panicked: a mistake in on_main"),
-        "{text}"
-    );
     assert!(text.contains("method fail failed: it failed"), "{text}");
+    assert_eq!(panics(&text), 1, "on_main's: {text}");
+    assert!(!text.contains("a mistake in on_main"), "{text}");
+}
+
+/// How many lines of the log give the place of a panic in the example. Built on Windows, its path has backslashes.
+fn panics(log: &str) -> usize {
+    let log = log.replace('\\', "/");
+    let places = log
+        .lines()
+        .filter_map(|l| l.split_once("][ERROR]: panicked at "));
+    places
+        .filter_map(|(_, at)| at.split_once("examples/contract.rs:"))
+        .filter(|(_, line)| line.parse::<u32>().is_ok())
+        .count()
+}
+
+#[test]
+fn a_panic_in_a_background_task_leaves_its_place_in_the_log_but_not_its_message() {
+    let place = Place::new("panic");
+    let log = place.0.join("plugin.log");
+    let env = [LOADER, &[("DRL_PLUGIN_LOG", log.to_str().unwrap())]].concat();
+    let mut backend = Backend::start(&place.0, "a.sock", &env);
+    assert_eq!(
+        backend.connect().call("panic_later", &json!([]))["success"],
+        true
+    );
+    let text = until("the line in the log", || {
+        std::fs::read_to_string(&log)
+            .ok()
+            .filter(|t| t.contains("panicked at"))
+    });
+    assert_eq!(panics(&text), 1, "{text}");
+    let stderr = until("the handler there was before", || {
+        std::fs::read_to_string(place.0.join("stderr.txt"))
+            .ok()
+            .filter(|t| t.contains("secret=token123"))
+    });
+    assert!(stderr.contains("panicked at"), "{stderr}");
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(!text.contains("token123"), "{text}");
+    assert!(backend.runs(), "the backend goes on");
 }
 
 /// Needs root: `--ignored owners` as root (build/check-rust.sh).
