@@ -17,7 +17,6 @@
 //! - [`sys`]: system calls without a safe interface (an amdgpu query), the only `unsafe` code here.
 //! - `steam` (feature `steam`): Steam's files (KeyValues, libraries, installed apps, shortcuts).
 //! - [`time`]: UTC ISO dates.
-//! - [`py`]: Python-compatible values and text shared by at least two ports.
 //! - `fs::fault` (feature `testing`, for tests only): failures injected into dk's writes.
 //!
 //! Every error is an [`Error`] named like the exception Python raises in the same place, so a refusal and an
@@ -30,7 +29,6 @@ pub mod json;
 #[cfg(feature = "net")]
 pub mod net;
 pub mod process;
-pub mod py;
 pub mod rpc;
 #[cfg(feature = "steam")]
 pub mod steam;

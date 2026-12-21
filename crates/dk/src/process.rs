@@ -249,21 +249,21 @@ impl Output {
     }
 }
 
-/// `['prog', 'arg']`: Python's `repr` of the argv list, for the texts of its errors.
+/// The argv list for the texts of errors: `["prog", "arg"]`.
 fn argv_repr<S: AsRef<OsStr>>(argv: &[S]) -> String {
     let parts: Vec<String> = argv
         .iter()
-        .map(|a| crate::json::py_repr(&a.as_ref().to_string_lossy()))
+        .map(|a| a.as_ref().to_string_lossy().into_owned())
         .collect();
-    format!("[{}]", parts.join(", "))
+    format!("{parts:?}")
 }
 
-/// Python's `str(seconds)` of a timeout given in seconds.
+/// A timeout given in seconds, as the messages show it.
 fn seconds(timeout: Duration) -> String {
     let secs = timeout.as_secs_f64();
     match secs.fract() == 0.0 {
         true => format!("{secs:.0}"),
-        false => crate::json::float_repr(secs),
+        false => format!("{secs}"),
     }
 }
 
@@ -302,7 +302,7 @@ pub async fn run<S: AsRef<OsStr>>(
     let mut child = command.spawn().map_err(|e| {
         let error = Error::from(e);
         let name = program.as_ref().to_string_lossy();
-        Error::os(error.errno(), &crate::json::py_repr(&name))
+        Error::os(error.errno(), &format!("{name:?}"))
     })?;
     if let (Some(input), Some(mut stdin)) = (options.input, child.stdin.take()) {
         // fed beside the wait: a child that fills its output before reading all input must not block us
@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(e.name(), "FileNotFoundError");
         assert_eq!(
             e.message(),
-            "[Errno 2] No such file or directory: 'dk-no-such-program'"
+            "[Errno 2] No such file or directory: \"dk-no-such-program\""
         );
         assert_eq!(e.shown(), "No such file or directory");
     }
@@ -537,7 +537,7 @@ mod tests {
             assert_eq!(e.name(), "TimeoutExpired");
             assert_eq!(
                 e.message(),
-                "Command '['sleep', '10']' timed out after 0.3 seconds"
+                "Command '[\"sleep\", \"10\"]' timed out after 0.3 seconds"
             );
             assert!(started.elapsed() < Duration::from_secs(3));
         }
@@ -563,7 +563,7 @@ mod tests {
             .unwrap_err();
             assert_eq!(
                 e.message(),
-                "Command '['/bin/sh', '-c', 'exit 3']' returned non-zero exit status 3."
+                "Command '[\"/bin/sh\", \"-c\", \"exit 3\"]' returned non-zero exit status 3."
             );
             let out = block_on(run(
                 &["/bin/sh", "-c", "kill -9 $$"],
@@ -579,7 +579,7 @@ mod tests {
             .unwrap_err();
             assert_eq!(
                 e.message(),
-                "Command '['/bin/sh', '-c', 'kill -15 $$']' died with <Signals.SIGTERM: 15>."
+                "Command '[\"/bin/sh\", \"-c\", \"kill -15 $$\"]' died with <Signals.SIGTERM: 15>."
             );
         }
 

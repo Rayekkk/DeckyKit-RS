@@ -222,10 +222,7 @@ fn target(path: &Path, no_links: Option<bool>) -> Result<(PathBuf, String, bool)
     if leaf.is_empty() || leaf == "." || leaf == ".." || leaf.contains('\0') {
         return Err(Error::new(
             "ValueError",
-            format!(
-                "not a file path: {}",
-                json::py_repr(&path.to_string_lossy())
-            ),
+            format!("not a file path: {:?}", path.to_string_lossy()),
         ));
     }
     let folder = path.parent().map(Path::to_owned).unwrap_or_default();
@@ -459,7 +456,7 @@ pub fn write_atomic_in(
     if leaf.is_empty() || leaf == "." || leaf == ".." || leaf.contains('/') || leaf.contains('\0') {
         return Err(Error::new(
             "ValueError",
-            format!("not a file name for folder_fd: {}", json::py_repr(leaf)),
+            format!("not a file name for folder_fd: {leaf:?}"),
         ));
     }
     unix::write(Where::Fd(folder), leaf, data, options)

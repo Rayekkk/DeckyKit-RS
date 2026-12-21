@@ -88,7 +88,7 @@ fn never_writes_over_anything_but_a_regular_file() {
 }
 
 #[test]
-fn json_stores_create_a_private_folder_and_write_pythons_bytes() {
+fn json_stores_create_a_private_folder_and_write_json_text() {
     let dir = TempDir::new();
     let path = dir.join("sub").join("settings.json");
     write_json(
@@ -97,8 +97,8 @@ fn json_stores_create_a_private_folder_and_write_pythons_bytes() {
         &Json::default(),
     )
     .unwrap();
-    // json.dumps(value, ensure_ascii=False, allow_nan=False, indent=1) + "\n", as dk_fs writes it
-    let expected = "{\n \"name\": \"Ärger\",\n \"list\": [\n  1,\n  2.5,\n  true,\n  null\n ],\n \"f\": 1e-05\n}\n";
+    // one-space indent, as dk_fs writes it
+    let expected = "{\n \"name\": \"Ärger\",\n \"list\": [\n  1,\n  2.5,\n  true,\n  null\n ],\n \"f\": 0.00001\n}\n";
     assert_eq!(String::from_utf8(read(&path)).unwrap(), expected);
     assert_eq!(read(&with_suffix(&path, LAST_GOOD)), expected.as_bytes());
     #[cfg(unix)]

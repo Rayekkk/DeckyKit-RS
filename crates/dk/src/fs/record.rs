@@ -95,10 +95,7 @@ fn check(data: &Value, validate: Option<dk_json::Validate>) -> Result<(), String
             && strings(entry.get("files"))
             && entry.get("pending").is_none_or(|p| strings(Some(p)));
         if !good {
-            return Err(format!(
-                "entry {} is not one this plugin set up",
-                dk_json::py_repr(key)
-            ));
+            return Err(format!("entry {key:?} is not one this plugin set up"));
         }
     }
     validate.map_or(Ok(()), |v| v(data))
@@ -108,7 +105,7 @@ fn plain_name(name: &str) -> Result<(), Error> {
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
         return Err(Error::new(
             "ValueError",
-            format!("not a file name: {}", dk_json::py_repr(name)),
+            format!("not a file name: {name:?}"),
         ));
     }
     Ok(())
@@ -283,7 +280,7 @@ impl Record {
         plain_name(name)?;
         let folder = self
             .target_dir(key)
-            .ok_or_else(|| Error::new("KeyError", dk_json::py_repr(key)))?;
+            .ok_or_else(|| Error::new("KeyError", format!("{key:?}")))?;
         if !folder.is_dir() {
             // an uninstalled game: never make its folder again just to hold the plugin's file
             return Err(Error::new(

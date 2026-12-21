@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
-//! JSON as the Python plugins read and write it, so a file stays the same when a plugin moves to Rust and back.
+//! JSON reading and writing shared by the plugins.
 //!
 //! - [`parse`] is `dk_fs.parse_json`: UTF-8 (a BOM allowed), no duplicate keys, no NaN/Infinity, at most
 //!   [`MAX_DEPTH`] levels; every refusal is a `Damaged` error. Keys keep their order.
-//! - [`dumps`] is `json.dumps(value, ensure_ascii=False, indent=...)`: the same bytes, floats as Python's `repr`
-//!   (`1e-05`, `1e+16`, `2.0`), `\u00XX` only for control characters.
+//! - [`dumps`] writes the text with `ensure_ascii=False` and optional `indent` (one line without it: `, ` and `: `).
+//!   Numbers use serde_json's number formatting (`2.0`, `1e-5`).
 //!
-//! Deliberately not here (each a `shortcut:`, see the code): integers beyond 64 bits and lone surrogates (`"\ud800"`),
-//! which Python reads and serde_json does not; parser messages, which say the same in other words
-//! (`Expecting value: line 1 column 1 (char 0)` in Python).
+//! Deliberately not here (each a `shortcut:`, see the code): integers beyond 64 bits and lone surrogates (`"\ud800"`).
 
 use std::cell::RefCell;
 use std::fmt::Write as _;
@@ -144,7 +142,7 @@ impl<'de> Visitor<'de> for Strict<'_> {
         let mut object = Map::new();
         while let Some(key) = map.next_key::<String>()? {
             if object.contains_key(&key) {
-                let message = format!("duplicate key {}", py_repr(&key));
+                let message = format!("duplicate key {key:?}");
                 *self.0.borrow_mut() = Some(message.clone());
                 return Err(de::Error::custom(message));
             }
@@ -155,35 +153,7 @@ impl<'de> Visitor<'de> for Strict<'_> {
     }
 }
 
-/// Python's `repr()` of a str.
-pub fn py_repr(text: &str) -> String {
-    let quote = if text.contains('\'') && !text.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut out = String::from(quote);
-    for c in text.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                write!(out, "\\x{:02x}", c as u32).expect("a String")
-            }
-            c => out.push(c),
-        }
-    }
-    out.push(quote);
-    out
-}
-
-/// `json.dumps(value, ensure_ascii=False, indent=indent)`: with `None` on one line (`", "`, `": "`).
+/// Writes the text with `indent`; `None` means one line (`", "` and `": "`).
 pub fn dumps(value: &Value, indent: Option<usize>) -> String {
     let mut out = String::new();
     write_value(&mut out, value, indent, 0);
@@ -194,10 +164,7 @@ fn write_value(out: &mut String, value: &Value, indent: Option<usize>, level: us
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => match n.as_f64().filter(|_| n.is_f64()) {
-            Some(f) => out.push_str(&float_repr(f)),
-            None => out.push_str(&n.to_string()),
-        },
+        Value::Number(n) => out.push_str(&n.to_string()),
         Value::String(s) => write_str(out, s),
         Value::Array(list) if list.is_empty() => out.push_str("[]"),
         Value::Object(map) if map.is_empty() => out.push_str("{}"),
@@ -260,73 +227,13 @@ fn write_str(out: &mut String, s: &str) {
     out.push('"');
 }
 
-/// Python's `repr(float)`: the shortest digits that read back the same; fixed notation from 1e-4 to below 1e16.
-pub fn float_repr(f: f64) -> String {
-    if f.is_nan() {
-        return "NaN".into();
-    }
-    if f.is_infinite() {
-        return if f > 0.0 { "Infinity" } else { "-Infinity" }.into();
-    }
-    let sci = format!("{f:e}"); // shortest round-trip digits: "-1.2345e-7"
-    let (mantissa, exp) = sci.split_once('e').expect("{:e} has an exponent");
-    let exp: i32 = exp.parse().expect("an integer exponent");
-    let (sign, mantissa) = match mantissa.strip_prefix('-') {
-        Some(m) => ("-", m),
-        None => ("", mantissa),
-    };
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    if !(-4..16).contains(&exp) {
-        let (first, rest) = digits.split_at(1);
-        let dot = if rest.is_empty() {
-            String::new()
-        } else {
-            format!(".{rest}")
-        };
-        let esign = if exp < 0 { '-' } else { '+' };
-        return format!("{sign}{first}{dot}e{esign}{:02}", exp.abs());
-    }
-    if exp < 0 {
-        return format!("{sign}0.{}{digits}", "0".repeat((-exp - 1) as usize));
-    }
-    let point = exp as usize + 1;
-    if digits.len() <= point {
-        return format!("{sign}{digits}{}.0", "0".repeat(point - digits.len()));
-    }
-    format!("{sign}{}.{}", &digits[..point], &digits[point..])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
-    /// The right side is Python 3.14's `repr(float)`.
     #[test]
-    fn floats_read_like_pythons_repr() {
-        for (f, text) in [
-            (1.0, "1.0"),
-            (0.1, "0.1"),
-            (-0.0, "-0.0"),
-            (1e-5, "1e-05"),
-            (0.0001, "0.0001"),
-            (1e16, "1e+16"),
-            (1e15, "1000000000000000.0"),
-            (123456789.125, "123456789.125"),
-            (1.5e300, "1.5e+300"),
-            (-2.5e-7, "-2.5e-07"),
-            (1.2345678901234568e17, "1.2345678901234568e+17"),
-            (5e-324, "5e-324"),
-            (0.30000000000000004, "0.30000000000000004"),
-            (1734120000.1234567, "1734120000.1234567"),
-        ] {
-            assert_eq!(float_repr(f), text, "{f}");
-        }
-    }
-
-    /// The right side is `json.dumps(json.loads(left), ensure_ascii=False, indent=...)`.
-    #[test]
-    fn dumps_writes_pythons_bytes() {
+    fn dumps_writes_json_text() {
         let value = parse(br#"{"b": [1, 2.0, {}], "a": {"x": []}, "s": "z\u017c\"\\\n\u0001\u007f", "n": null, "t": true}"#, None).unwrap();
         assert_eq!(
             dumps(&value, Some(1)),
@@ -343,7 +250,7 @@ mod tests {
     #[test]
     fn json_is_read_strictly() {
         for (data, message) in [
-            (&b"{\"a\": 1, \"a\": 2}"[..], "duplicate key 'a'"),
+            (&b"{\"a\": 1, \"a\": 2}"[..], "duplicate key \"a\""),
             (b"{\"it's\": 1, \"it's\": 2}", "duplicate key \"it's\""),
             (b"[NaN]", ""),
             (b"[Infinity]", ""),
