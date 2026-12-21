@@ -10,10 +10,13 @@
 ### 🔧 Changed
 - **Checks:** `check-rust.sh` runs clippy on every crate of the workspace, and an `#[allow(…)]` or `#[expect(…)]` without
   a `reason` fails it. A plugin adds the missing reasons when it moves to this version.
+- **Backend:** the answer of a plain `.method(…)` that panicked says only that it panicked, without the panic's message.
 - **Checks:** Ayaneo3Companion is built and tested against every change here.
 
 ### 🐛 Fixed
 - **Backend:** a number with a long fraction in a JSON file is read exactly; its last digit could change before.
+- **Build:** `build-backend.sh` packs the program cargo has just built also when `CARGO_TARGET_DIR` or a cargo config moves
+  the build folder; before, an old program from `backend/target` could get into the package without an error.
 
 ## [0.5.0] - 2026-12-21
 

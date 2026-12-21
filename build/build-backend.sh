@@ -15,6 +15,10 @@ targets=$(node -e 'const b = require("./plugin.json").decky_reloaded?.backend ??
     for (const [cpu, path] of Object.entries(b)) console.log(cpu, path)')
 [ -n "$targets" ] || { echo "FAIL: plugin.json has no decky_reloaded.backend"; exit 1; }
 
+# where cargo builds: backend/target, unless CARGO_TARGET_DIR or a cargo config says otherwise
+built=$(cd backend && cargo metadata --format-version 1 --no-deps --locked \
+    | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).target_directory)')
+
 while read -r cpu path; do
     case "$cpu" in
         x86_64) machine=62 ;;
@@ -23,7 +27,7 @@ while read -r cpu path; do
     esac
     (cd backend && cargo build --release --locked -q --target "$cpu-unknown-linux-musl" -p backend)
     mkdir -p "$(dirname "$path")"
-    cp "backend/target/$cpu-unknown-linux-musl/release/backend" "$path"
+    cp "$built/$cpu-unknown-linux-musl/release/backend" "$path"
     # ELF magic, then e_machine (little-endian u16 at byte 18)
     [ "$(head -c 4 "$path" | od -An -c | tr -d ' ')" = '177ELF' ] || { echo "FAIL: $path is not an ELF program"; exit 1; }
     [ "$(od -An -tu2 -j18 -N2 "$path" | tr -d ' ')" = "$machine" ] || { echo "FAIL: $path is not for $cpu"; exit 1; }
