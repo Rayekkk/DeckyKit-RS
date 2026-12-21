@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.0] - 2026-12-21
+
+### 🗑️ Removed
+
+**Backend** (breaking for code that used it)
+- `dk::py` is gone: the Python-compatible values and text a plugin needs stay in that plugin, in its own code.
+  `dk::json::py_repr` and `dk::json::float_repr` are gone too: error messages quote with Rust's `{:?}` and `dumps`
+  writes numbers with serde_json (`0.00001` instead of `1e-05`); the files hold the same values.
+
+### 🔧 Changed
+
+- **Checks:** mutation-test runs can go side by side when they cover different files; a new run replaces only one with
+  the same files or start commit. One failed part is repeated on several machines.
+- **Checks:** mutation runs are allowed for Ayaneo3Companion.
+
+### 🐛 Fixed
+
+- **Checks:** a folder left locked by a killed mutation test no longer fails a finished part, and a long file list no
+  longer fails the run before it starts.
+
 ## [0.4.1] - 2026-12-19
 
 ### ✨ Added

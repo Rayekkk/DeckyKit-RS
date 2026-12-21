@@ -38,8 +38,7 @@ deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "vX.Y.Z", ver
 | `dk::fs::fault` | (`testing`) a full disk, an error or a kill at any step of dk's writes, for failure tests |
 | `dk::steam` | (`steam`) Steam's binary and text KeyValues with a depth limit, libraries, installed apps, shortcuts; `dk::steam::fake` (`testing`) builds a Steam folder for tests |
 | `dk::time` | UTC ISO dates |
-| `dk::py` | Python-compatible values and text that at least two ports share (`str()`, truthiness, whitespace, lines); plugin-specific compatibility code stays in its plugin |
-| `dk::json` | Strict JSON reading and writing byte for byte as Python's `json` module writes it |
+| `dk::json` | Strict JSON reading and writing: no duplicate keys, NaN or Infinity, bounded nesting; keys keep their order |
 | `dk::process` | Other programs with the system's libraries and a timeout, the user's session environment |
 | `dk::net` | (`net`) HTTPS with verified TLS (webpki roots), bounded in size and time, downloads with cancel |
 | `dk::update` | (`update`) The plugin's own update from GitHub releases into the user's Downloads |
@@ -137,7 +136,7 @@ on: { push: {}, pull_request: {}, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   checks:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.4.1
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.5.0
 
 # .github/workflows/release.yml
 name: Release
@@ -145,7 +144,7 @@ on: { push: { tags: ["*.*.*"] } }
 permissions: { contents: read }
 jobs:
   release:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.4.1
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.5.0
     permissions: { contents: write, id-token: write, attestations: write }
 ```
 
