@@ -256,14 +256,7 @@ impl Call {
             Ok(values) => {
                 // a panic answers this call as an unexpected error and leaves the others running
                 let run = tokio::task::spawn_local(async move { method(values).await });
-                run.await.unwrap_or_else(|e| {
-                    let what = e.try_into_panic().ok().and_then(|p| {
-                        p.downcast_ref::<&str>()
-                            .map(|s| s.to_string())
-                            .or_else(|| p.downcast_ref::<String>().cloned())
-                    });
-                    Err(Error::new("PanicException", what.unwrap_or_default()))
-                })
+                run.await.unwrap_or_else(|_| Err(crate::panicked()))
             }
             Err(e) => Err(e),
         };
@@ -450,14 +443,19 @@ mod tests {
 
     #[test]
     fn a_panic_is_an_unexpected_error_too() {
-        let (_, log) = logged();
+        let (lines, log) = logged();
         let rpc = Boundary::new(None).log_to(log);
-        let plugin = Plugin::new().rpc(&rpc, "boom", &[], &[], |[]| async { panic!("nope") });
+        let plugin = Plugin::new().rpc(&rpc, "boom", &[], &[], |[]| async {
+            panic!("secret=token123")
+        });
         let answer = plugin.call("boom", vec![]).unwrap();
         assert_eq!(
             answer["error"],
             "Unexpected error (PanicException). Details are in the Decky log."
         );
+        let line = &lines.borrow()[0].1;
+        assert!(line.starts_with("boom failed: PanicException"), "{line}");
+        assert!(!line.contains("token123"), "{line}");
     }
 
     #[test]

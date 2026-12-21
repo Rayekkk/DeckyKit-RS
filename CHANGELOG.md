@@ -3,9 +3,9 @@
 ## [Unreleased]
 
 ### ✨ Added
-- **Backend:** a panic anywhere in the backend, also in a background task, leaves one ERROR line in the plugin's log with
-  the file and line. The panic's message goes only to stderr, because it may hold a path or a secret; before, the log
-  had the message of a panic in `on_main` and nothing about one in a background task.
+- **Backend:** from `Plugin::run` on, a panic anywhere, also in a background task, leaves an ERROR line in the plugin's log
+  with the file and line. The panic's message goes only to stderr, because it may hold a path or a secret; before, the
+  log had the message of a panic in `on_main` or in a method, and nothing about one in a background task.
 
 ### 🔧 Changed
 - **Checks:** `check-rust.sh` runs clippy on every crate of the workspace, and an `#[allow(…)]` or `#[expect(…)]` without

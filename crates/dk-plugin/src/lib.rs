@@ -189,7 +189,7 @@ impl Plugin {
             handler.ok_or_else(|| format!("'Plugin' object has no attribute '{method}'"))?;
         // a panic in one method answers that call and leaves the others running
         let answer = tokio::task::spawn_local(async move { handler(args).await }).await;
-        answer.unwrap_or_else(|e| Err(format!("{method} failed: {e}")))
+        answer.unwrap_or_else(|_| Err(format!("{method} panicked"))) // no message: see log_panics
     }
 
     /// Serves the loader until it stops the plugin, then ends the process: exit code 0 after a stop, 1 when it cannot

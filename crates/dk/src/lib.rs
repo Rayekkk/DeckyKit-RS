@@ -269,11 +269,30 @@ pub async fn blocking<T: Send + 'static>(
 ) -> Result<T, Error> {
     tokio::task::spawn_blocking(work)
         .await
-        .unwrap_or_else(|e| Err(Error::new("PanicException", e.to_string())))
+        .unwrap_or_else(|_| Err(panicked()))
+}
+
+/// The error of a panic. Without its message, which may hold a path or a secret and would get into the plugin's log.
+pub(crate) fn panicked() -> Error {
+    Error::new("PanicException", "the log has its file and line")
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_panic_off_the_event_loop_keeps_its_message_out_of_the_error() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let e = runtime
+            .block_on(super::blocking(|| -> Result<(), super::Error> {
+                panic!("secret=token123")
+            }))
+            .unwrap_err();
+        assert_eq!(e.name(), "PanicException");
+        assert!(!e.message().contains("token123"), "{}", e.message());
+    }
+
     #[test]
     fn the_home_folder_is_never_empty_or_relative() {
         use std::ffi::OsString;

@@ -286,6 +286,20 @@ fn panics(log: &str) -> usize {
 }
 
 #[test]
+fn a_panic_in_a_method_keeps_its_message_out_of_the_log_and_the_answer() {
+    let place = Place::new("panic-now");
+    let log = place.0.join("plugin.log");
+    let env = [LOADER, &[("DRL_PLUGIN_LOG", log.to_str().unwrap())]].concat();
+    let backend = Backend::start(&place.0, "a.sock", &env);
+    let answer = backend.connect().call("panic_now", &json!([]));
+    assert_eq!(answer["success"], false);
+    assert_eq!(answer["res"], "panic_now panicked");
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(panics(&text), 1, "{text}");
+    assert!(!text.contains("token123"), "{text}");
+}
+
+#[test]
 fn a_panic_in_a_background_task_leaves_its_place_in_the_log_but_not_its_message() {
     let place = Place::new("panic");
     let log = place.0.join("plugin.log");

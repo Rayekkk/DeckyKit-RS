@@ -42,6 +42,7 @@ fn main() {
             tokio::task::spawn_blocking(work).await.expect("the copy");
             Ok(json!(null))
         })
+        .method("panic_now", |_| async move { panic!("secret=token123") })
         .method("panic_later", |_| async move {
             tokio::spawn(async { panic!("secret=token123") });
             Ok(json!(null))
