@@ -40,9 +40,10 @@ testing = []
 # Steam's files (dk::steam).
 steam = []
 
-# flate2 is imported only by zip; this crate selects its pure-Rust backend for the update feature.
+# flate2 is imported only by zip; this crate selects its pure-Rust backend for the update feature. deckykit is this
+# crate itself: the dev-dependency turns its features on for its own tests.
 [package.metadata.cargo-machete]
-ignored = ["flate2"]
+ignored = ["deckykit", "flate2"]
 
 [dev-dependencies]
 deckykit = { path = ".", features = ["testing", "steam", "net", "update"] }
