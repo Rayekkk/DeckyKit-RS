@@ -113,7 +113,7 @@ function onResumeFromSuspend(log, handler) {
     // Said out loud rather than swallowed: this going quiet again is exactly how
     // the previous registration rotted unnoticed.
     console.warn(`[${log}] no resume-from-suspend notification available; `
-        + "TDP and vibration will be restored by the backend loops instead");
+        + "the panel cannot tell the plugin about a wake");
     return null;
 }
 function startGameWatch(log) {
@@ -131,7 +131,7 @@ function startGameWatch(log) {
         lateChecks.add(timer);
     }));
     // Decky has no backend resume hook, so this notification is the only way to
-    // restore SMU limits and controller settings before the backend loops notice.
+    // tell a plugin about a wake before its backend notices.
     const offResume = onResumeFromSuspend(log, () => {
         if (live())
             gameClients.forEach((client) => client.resume());

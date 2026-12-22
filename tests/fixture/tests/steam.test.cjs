@@ -122,5 +122,5 @@ test('resume: SleepManager found among the exports, else the legacy call, else s
   assert.equal(via, 'legacy'); off();
   const said = warnings(() => { setup().x.watchRunningApp('dk', setup().client()); });
   assert.deepEqual(said, ['[dk] no resume-from-suspend notification available; '
-    + 'TDP and vibration will be restored by the backend loops instead']);
+    + 'the panel cannot tell the plugin about a wake']);
 });
