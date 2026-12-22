@@ -27,7 +27,8 @@
  * - CHANGELOG style (STANDARD §7): inside each version only the headings "### ✨ Added", "### 🔧 Changed",
  *   "### 🐛 Fixed", "### 🗑️ Removed", in that order, each at most once; no other "###"/"####" headings; inside a
  *   category the entries of one area stand together.
- * - Versions agree: plugin.json, package.json, package-lock.json (root and packages[""]), the newest CHANGELOG
+ * - Versions agree: X.Y.Z, or X.Y.Z-pre.N (N from 1) for a pre-release, the same in plugin.json, package.json,
+ *   package-lock.json (root and packages[""]), backend/Cargo.toml (Cargo.lock through --locked), the newest CHANGELOG
  *   release section, and on a CI tag build the tag, with no [Unreleased] section above it; package and lockfile
  *   have the same name and licence; the shipped @decky/api is the version the lockfile pins; with "decky.flags"
  *   given, plugin.json's flags must be exactly those.
@@ -94,6 +95,7 @@ const ALWAYS_FORBIDDEN = [/(^|\/)node_modules(\/|$)/, /(^|\/)\.git(\/|$)/, /(^|\
   /(^|\/)\.?venv(\/|$)/, /(^|\/)settings\.json(\.bak)?$/, /(^|\/)session\.json$/, /(^|\/)\.env/, /\.(pem|key|log)$/i,
   /(^|\/)__pycache__(\/|$)/, /\.py[co]$/];
 const ARGS = new Set(["--check", "--release"]);
+const VERSION = /^\d+\.\d+\.\d+(-pre\.[1-9]\d{0,5})?$/;  // the pre-releases dk::update reads
 
 class PackageError extends Error {}
 const fail = message => { throw new PackageError(message); };
@@ -409,6 +411,8 @@ export function rustLicences(repoRoot, manifest, cargo = (args, cwd) => execFile
     const own = new Set(metadata.workspace_members);
     const root = metadata.packages.find(p => p.id === metadata.resolve.root)
       ?? fail("backend/Cargo.toml has no [package] (the backend)");
+    if (root.version !== manifest.version)
+      fail(`version mismatch: plugin.json=${manifest.version} backend/Cargo.toml=${root.version}`);
     // normal edges only: dev dependencies are never linked, build dependencies run at build time only
     const linked = new Set(run("tree", "-p", `${root.name}@${root.version}`, "-e", "normal", "--target", target,
       "--prefix", "none", "-f", "{p}").split("\n").map(line => /^(\S+) v(\S+)/.exec(line)?.slice(1).join(" ")));
@@ -452,7 +456,7 @@ function main(args) {
   const config = pkg.decky ?? fail('package.json has no "decky" section (files, forbidden)');
   const folder = config.folder ?? manifest.name;
   if (typeof folder !== "string" || !/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/.test(folder)) fail(`unusable folder name: ${folder}`);
-  if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) fail(`plugin.json version is not X.Y.Z: ${version}`);
+  if (!VERSION.test(version ?? "")) fail(`plugin.json version is not X.Y.Z or X.Y.Z-pre.N: ${version}`);
   if (!Array.isArray(config.files) || !config.files.length) fail('package.json "decky.files" must list the runtime files');
   if (config.flags !== undefined && JSON.stringify(manifest.flags ?? []) !== JSON.stringify(config.flags))
     fail(`plugin.json flags ${JSON.stringify(manifest.flags)} differ from decky.flags ${JSON.stringify(config.flags)}`);
@@ -466,7 +470,7 @@ function main(args) {
   const changelog = readFileSync(join(repoRoot, "CHANGELOG.md"), "utf8");
   checkChangelogStyle(changelog);
   const sections = [...changelog.matchAll(/^## \[([^\]]+)\]/gm)].map(m => m[1]);
-  const released = sections.find(s => /^\d+\.\d+\.\d+$/.test(s));
+  const released = sections.find(s => VERSION.test(s));
   if (released !== version) fail(`version mismatch: plugin.json=${version}, newest CHANGELOG release=${released}`);
   if (process.env.GITHUB_REF_TYPE === "tag") {
     if (process.env.GITHUB_REF_NAME !== version) fail(`version mismatch: tag=${process.env.GITHUB_REF_NAME} plugin.json=${version}`);

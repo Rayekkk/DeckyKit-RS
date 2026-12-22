@@ -583,6 +583,45 @@ class PackageTest(unittest.TestCase):
         self.f.write("CHANGELOG.md", "# Changelog\n\n## [1.2.2] - 2026-10-01\n")
         self.refused("newest CHANGELOG release=1.2.2")
 
+    def set_version(self, version, *left_out):
+        for name in ("plugin.json", "package.json", "package-lock.json"):
+            if name in left_out:
+                continue
+            data = load(self.f.path(name))
+            data["version"] = version
+            if "packages" in data:
+                data["packages"][""]["version"] = version
+            self.f.write(name, json.dumps(data))
+        if "CHANGELOG.md" not in left_out:
+            self.f.write("CHANGELOG.md", f"# Changelog\n\n## [{version}] - 2026-12-22\n\n## [1.2.3] - 2026-10-27\n")
+
+    def test_a_pre_release_is_packaged_with_one_version_everywhere(self):
+        version = "2.1.0-pre.10"
+        self.set_version(version)
+        for tag, code, needle in ((version, 0, ""), ("2.1.0", 1, "tag=2.1.0")):
+            env = {**os.environ, "GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": tag}
+            result = self.f.package(check=False, env=env)
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertIn(needle, result.stderr)
+        with zipfile.ZipFile(self.f.path("artifacts", f"DkFixture-{version}.zip")) as archive:
+            for name in ("plugin.json", "package.json"):
+                self.assertEqual(json.loads(archive.read(f"DkFixture/{name}"))["version"], version)
+        for name in ("package.json", "package-lock.json", "CHANGELOG.md"):
+            self.set_version("2.1.0-pre.9")
+            self.set_version(version, name)
+            self.refused("2.1.0-pre.9")
+        for bad in ("2.1.0-pre.0", "2.1.0-pre.01", "2.1.0-pre.1000000", "2.1.0-pre", "2.1.0-beta.1", "2.1.0-pre.1.1",
+                    "v2.1.0-pre.1"):
+            self.set_version(bad)
+            self.refused("is not X.Y.Z or X.Y.Z-pre.N")
+
+    def test_only_a_pre_release_tag_makes_a_pre_release_draft(self):
+        with open(os.path.join(KIT, ".github", "workflows", "plugin-release.yml"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("PRERELEASE: ${{ contains(github.ref_name, '-pre.') }}", text)
+        self.assertIn('--draft --prerelease="$PRERELEASE"', text)
+        self.assertIn("accepts the ZIP\n        if: ${{ !contains(github.ref_name, '-pre.') }}\n", text)
+
     def test_tag_must_match_on_ci(self):
         env = {**os.environ, "GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "1.2.4"}
         result = subprocess.run([NODE, PACKAGE_MJS], cwd=self.f.root, capture_output=True, text=True,
@@ -733,7 +772,7 @@ class RustBackendPackageTest(unittest.TestCase):
         manifest["decky_reloaded"] = {"backend": {"x86_64": "bin/backend-x86_64"}, "protocol": 1}
         self.f.write("plugin.json", json.dumps(manifest))
         crate = lambda name, extra="": f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n{extra}'
-        self.f.write("backend/Cargo.toml", crate("backend", 'license = "GPL-3.0-or-later"\n') + (
+        self.f.write("backend/Cargo.toml", crate("backend", 'license = "GPL-3.0-or-later"\n').replace("0.1.0", "1.2.3") + (
             '\n[workspace]\nmembers = [".", "member", "own"]\n\n[dependencies]\nmember = { path = "member" }\n'
             'own = { path = "own" }\n'
             'dep-a = { path = "../vendor/dep-a" }\nopt = { path = "../vendor/opt", optional = true }\n\n'
@@ -781,10 +820,21 @@ class RustBackendPackageTest(unittest.TestCase):
         self.assertNotIn("not a licence", text)
         self.assertIn("member 0.1.0\nLicense: MIT OR Apache-2.0\nRepository: (none given)\n\n"
                       "--- LICENSE-MIT ---\nthe member's MIT text\n", text)
-        for left_out in ("opt 0.1.0", "dev-only", "build-only", "own 0.1.0", "backend 0.1.0", "plugin's own"):
+        for left_out in ("opt 0.1.0", "dev-only", "build-only", "own 0.1.0", "backend 1.2.3", "plugin's own"):
             self.assertNotIn(left_out, text.replace("bin/backend-x86_64", ""), left_out)
         self.assertIn("Copyright © 2005-2020 Rich Felker, et al.", text)
         self.assertIn("Rust standard library", text)
+
+    def test_the_backend_has_the_plugins_version(self):
+        with open(self.f.path("backend/Cargo.toml"), encoding="utf-8") as f:
+            text = f.read()
+        self.f.write("backend/Cargo.toml", text.replace('"1.2.3"', '"1.2.3-pre.1"'))
+        self.f.write("bin/backend-x86_64", "program")
+        self.refused("cargo metadata failed")  # Cargo.lock still has the old one
+        subprocess.run([CARGO, "generate-lockfile", "--offline"], cwd=self.f.path("backend"), check=True,
+                       capture_output=True, timeout=120)
+        self.f.write("bin/backend-x86_64", "program")
+        self.refused("plugin.json=1.2.3 backend/Cargo.toml=1.2.3-pre.1")
 
     def test_a_licence_deny_toml_does_not_allow_fails_the_build(self):
         self.f.write("vendor/dep-b/Cargo.toml", '[package]\nname = "dep-b"\nversion = "0.1.0"\nedition = "2021"\n'
