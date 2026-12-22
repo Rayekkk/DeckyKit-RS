@@ -6,7 +6,7 @@
 //! - Children get the system's libraries: `LD_LIBRARY_PATH(_ORIG)`, `LD_PRELOAD`, `LD_AUDIT`, `OPENSSL_CONF`,
 //!   `OPENSSL_MODULES`, `PYTHONHOME` and `PYTHONPATH` of Decky's frozen bundle are removed; everything else is passed
 //!   on, and a `PATH` exists even when Decky's has none. The plugin's own environment is never changed.
-//! - [`run`]: always a timeout (the child is killed, then `TimeoutExpired` with Python's text), stdin from
+//! - [`run`]: always a timeout (the child is killed, then a [`TIMED_OUT`] error), stdin from
 //!   /dev/null unless input is given, never a shell (an argv list), `LC_ALL=C.UTF-8` by default, a non-zero exit
 //!   returned (or `CalledProcessError` with `check`), a missing program a `FileNotFoundError`.
 //! - Children start only from the thread of the plugin's event loop (dk-plugin runs everything on one thread;
@@ -51,6 +51,11 @@ const BLOCKED: [&str; 8] = [
     "PYTHONHOME",
     "PYTHONPATH",
 ];
+
+/// The name of the error when a program did not end in time and was killed.
+pub const TIMED_OUT: &str = "TimeoutExpired";
+/// The name of the error when a program ended with a failure and [`Options::check`] is set.
+pub const FAILED: &str = "CalledProcessError";
 
 /// The host's own `/`, past an emulator's (FEX's) view of it.
 pub const HOST_ROOT: &str = "/proc/self/root";
@@ -274,7 +279,7 @@ pub async fn run<S: AsRef<OsStr>>(
     options: Options,
 ) -> Result<Output, Error> {
     let Some((program, args)) = argv.split_first() else {
-        return Err(Error::new("IndexError", "list index out of range"));
+        return Err(Error::new(crate::INVALID, "no program to run"));
     };
     let mut command = tokio::process::Command::new(program);
     command
@@ -319,7 +324,7 @@ pub async fn run<S: AsRef<OsStr>>(
                 argv_repr(argv),
                 seconds(timeout)
             );
-            return Err(Error::new("TimeoutExpired", message));
+            return Err(Error::new(TIMED_OUT, message));
         }
     };
     let returncode = code(&output.status);
@@ -333,7 +338,7 @@ pub async fn run<S: AsRef<OsStr>>(
             false => format!("returned non-zero exit status {returncode}"),
         };
         return Err(Error::new(
-            "CalledProcessError",
+            FAILED,
             format!("Command '{}' {how}.", argv_repr(argv)),
         ));
     }
@@ -482,7 +487,7 @@ mod tests {
             Options::default(),
         ))
         .unwrap_err();
-        assert_eq!(e.name(), "FileNotFoundError");
+        assert_eq!(e.errno(), Some(crate::ENOENT));
         assert_eq!(
             e.message(),
             "[Errno 2] No such file or directory: \"dk-no-such-program\""
@@ -534,7 +539,7 @@ mod tests {
                 Options::default(),
             ))
             .unwrap_err();
-            assert_eq!(e.name(), "TimeoutExpired");
+            assert_eq!(e.name(), TIMED_OUT);
             assert_eq!(
                 e.message(),
                 "Command '[\"sleep\", \"10\"]' timed out after 0.3 seconds"

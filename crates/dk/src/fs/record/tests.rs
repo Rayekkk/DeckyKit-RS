@@ -235,13 +235,13 @@ fn a_name_that_is_a_path_is_refused() {
     for name in ["", ".", "..", "../x", "a/b", "a\\b"] {
         assert_eq!(
             g.record.place("620", name, b"x").unwrap_err().name(),
-            "ValueError",
+            crate::INVALID,
             "{name}"
         );
     }
     assert_eq!(
         g.record.place("999", "x", b"x").unwrap_err().name(),
-        "KeyError"
+        crate::INVALID
     );
 }
 
@@ -471,8 +471,8 @@ fn a_missing_game_folder_is_not_made_again() {
     let mut g = game();
     std::fs::remove_dir(g.dir.join("game")).unwrap();
     assert_eq!(
-        g.record.place("620", "dxgi.dll", b"x").unwrap_err().name(),
-        "FileNotFoundError"
+        g.record.place("620", "dxgi.dll", b"x").unwrap_err().errno(),
+        Some(crate::ENOENT)
     );
     assert!(!g.dir.join("game").exists());
     assert!(g.on_disk().files("620").is_empty());

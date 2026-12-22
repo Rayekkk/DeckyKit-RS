@@ -221,7 +221,7 @@ fn target(path: &Path, no_links: Option<bool>) -> Result<(PathBuf, String, bool)
         .unwrap_or_default();
     if leaf.is_empty() || leaf == "." || leaf == ".." || leaf.contains('\0') {
         return Err(Error::new(
-            "ValueError",
+            crate::INVALID,
             format!("not a file path: {:?}", path.to_string_lossy()),
         ));
     }
@@ -455,7 +455,7 @@ pub fn write_atomic_in(
 ) -> Result<bool, Error> {
     if leaf.is_empty() || leaf == "." || leaf == ".." || leaf.contains('/') || leaf.contains('\0') {
         return Err(Error::new(
-            "ValueError",
+            crate::INVALID,
             format!("not a file name for folder_fd: {leaf:?}"),
         ));
     }
@@ -1247,7 +1247,7 @@ pub fn write_json(path: &Path, value: &Value, options: &Json) -> Result<bool, Er
             basename(path),
             options.limit
         );
-        return Err(Error::new("ValueError", message));
+        return Err(Error::new(crate::INVALID, message));
     }
     json::parse(&data, options.validate)?; // never write what cannot be read
     #[cfg(unix)]

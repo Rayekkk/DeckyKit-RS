@@ -31,8 +31,8 @@ deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "vX.Y.Z", ver
 
 | Module | What it gives a plugin |
 |---|---|
-| `dk::rpc` | Methods with required and optional arguments (Python's `TypeError` for a wrong count), calls that wait for the plugin's start, errors that reach the panel only as refusals written for users |
-| `dk::args` | A method's arguments with their defaults |
+| `dk::rpc` | Methods with typed, required and optional arguments, calls that wait for the plugin's start, errors that reach the panel only as refusals written for users |
+| `dk::args` | A method's arguments as the types it names, with their defaults |
 | `dk::fs` | Atomic writes (unique temp name, fsync, optional symlink refusal), JSON stores with `.last-good` and `.corrupt-*` copies, settings over their defaults (`load_settings`), `sweep_temp` for a start, `realpath`, `sha256`, `sha256_file` |
 | `dk::fs::record` | `Record`: the only way to put files into game folders and take them back, without ever touching a file the user put there |
 | `dk::fs::fault` | (`testing`) a full disk, an error or a kill at any step of dk's writes, for failure tests |
@@ -45,11 +45,98 @@ deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "vX.Y.Z", ver
 | `dk::sys` | System calls without a safe interface (an amdgpu query); the only `unsafe` code |
 | `dk::plugin` | The `dk-plugin` crate, re-exported |
 
-Also at the top: `dk::blocking` (work off the event loop, a panic as `PanicException`), `dk::plugin_version` and
-`dk::user_home` (never empty or relative).
+Also at the top: `dk::blocking` (work off the event loop, a panic as the error `dk::panicked()`), `dk::plugin_version`
+and `dk::user_home` (never empty or relative).
 
-Every error is a `dk::Error` named like the exception Python raises in the same place, so ports from Python answer
-the panel the same way.
+### Methods and errors
+
+A method names its arguments in two lists, the required ones and the optional ones with their defaults, and takes them all
+as one tuple of the types it works with:
+
+```rust
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use dk::plugin::Plugin;
+use dk::rpc::{Boundary, TypedMethods, UNEXPECTED, ok};
+use dk::{Error, Value, json};
+
+/// The error when another program holds the fan.
+const BUSY: &str = "Busy";
+
+#[derive(Default)]
+struct Fan {
+    curves: RefCell<Vec<(String, u8)>>,
+}
+
+impl Fan {
+    async fn save(&self, name: String, percent: u8, note: Option<String>) -> Result<Value, Error> {
+        if percent > 100 {
+            return Err(Error::refusal("Choose a speed from 0 to 100 %.")); // shown to the user as it is
+        }
+        match self.write(&name, percent) {
+            Err(e) if e.name() == BUSY => return Err(Error::refusal("Another app controls the fan.")),
+            Err(e) if e.errno() == Some(dk::ENOENT) => return Err(Error::refusal("The fan is gone.")),
+            done => done?, // any other error: the log has its text, the panel gets UNEXPECTED
+        }
+        Ok(ok(Some(json!({ "name": name, "percent": percent, "note": note }))))
+    }
+
+    fn write(&self, name: &str, percent: u8) -> Result<(), Error> {
+        let mut curves = self.curves.try_borrow_mut().map_err(|_| Error::new(BUSY, "the fan is held"))?;
+        if name.is_empty() {
+            return Err(Error::other("the curve has no name")); // nobody asks which error it is, so no name
+        }
+        curves.push((name.to_owned(), percent));
+        Ok(())
+    }
+}
+
+fn plugin(fan: Rc<Fan>) -> Plugin {
+    let rpc = Boundary::new(None);
+    let count = fan.clone();
+    Plugin::new()
+        .rpc(&rpc, "count_curves", &[], &[], move |()| {
+            let count = count.curves.borrow().len();
+            async move { Ok(ok(Some(json!(count)))) }
+        })
+        .rpc(
+            &rpc,
+            "save_curve",
+            &["name", "percent"],
+            &[("note", json!(null))],
+            move |(name, percent, note): (String, u8, Option<String>)| {
+                let fan = fan.clone();
+                async move { fan.save(name, percent, note).await }
+            },
+        )
+}
+
+let plugin = plugin(Rc::default());
+let saved = plugin.call("save_curve", vec![json!("Quiet"), json!(40)]).unwrap();
+assert_eq!(saved["state"], json!({ "name": "Quiet", "percent": 40, "note": null }));
+let refused = plugin.call("save_curve", vec![json!("Quiet"), json!(101)]).unwrap();
+assert_eq!(refused["error"], "Choose a speed from 0 to 100 %.");
+// a wrong type, a wrong number of arguments and an error not written for the user look the same in the panel
+for args in [vec![json!("Quiet"), json!("40")], vec![json!("Quiet")], vec![json!(""), json!(40)]] {
+    assert_eq!(plugin.call("save_curve", args).unwrap()["error"], UNEXPECTED);
+}
+assert_eq!(plugin.call("count_curves", vec![]).unwrap()["state"], 1);
+```
+
+- One argument is `|(on,): (bool,)|`, none `|()|`. A type is anything `serde` reads, also a struct with
+  `#[derive(serde::Deserialize)]`; `Option<T>` takes `null`, which is what the panel's `undefined` becomes. A number with a
+  fraction, below zero or too large does not fit `u8`.
+- Wrong arguments are for mistakes in the panel's code: the log says which argument (`save_curve failed: BadArguments:
+  argument 2 has a wrong type`), never its value. What a user can get wrong the method checks itself and refuses with a text.
+- `Error::refusal` is for the user, `Error::new(NAME, …)` for an error other code handles apart, with `NAME` a constant,
+  `Error::other` for the rest. dk's own names are constants too: `dk::INVALID`, `dk::fs::UNSAFE_PATH`,
+  `dk::json::DAMAGED`, `dk::process::TIMED_OUT` and `FAILED`, `dk::net::TOO_LARGE` and `MISMATCH`. A system error is told by
+  `errno()`.
+- `use dk::rpc::Methods` instead of `TypedMethods` keeps the older form, `|[name, percent, note]|` with JSON values. A file
+  imports one of the two. `boundary.handler(…)` with a method that takes `Vec<Value>` serves a table of calls whose number of
+  arguments is known only at run time.
+- Keep the shape `.rpc(&boundary, "name", &[…], &[…], …)` with literal names: `tests/test_rpc_contract_rust.py` reads it.
 
 ### The dk-plugin crate
 

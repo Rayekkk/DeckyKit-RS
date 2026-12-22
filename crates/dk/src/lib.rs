@@ -2,12 +2,12 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Part of DeckyKit-RS (crates/dk).
 
-//! DeckyKit's shared backend code for my plugins whose backend is in Rust: a port of `shared/backend/dk_*.py`,
-//! answer for answer, so a plugin ported from Python gives the panel the same answers and leaves the same files.
+//! DeckyKit's shared backend code for my plugins whose backend is in Rust. It leaves the same files as the shared Python
+//! code (`dk_*.py`) before it, so a plugin that moved to Rust reads what its earlier versions wrote.
 //!
 //! - [`rpc`]: the RPC contract D2 (`dk_rpc`): `ok`/`fail`, calls wait for the plugin's start, errors never reach the
 //!   panel except refusals written for users.
-//! - [`args`]: a method's arguments with their defaults, refused like Python's `TypeError`.
+//! - [`args`]: a method's arguments as the types it names, with their defaults.
 //! - [`fs`]: atomic writes, JSON stores with `.last-good` and `.corrupt-*` copies (`dk_fs`).
 //!   [`fs::record::Record`] is the only way to put files into game folders.
 //! - [`mod@json`]: strict JSON reading and writing byte for byte as Python's `json` module writes it.
@@ -19,8 +19,8 @@
 //! - [`time`]: UTC ISO dates.
 //! - `fs::fault` (feature `testing`, for tests only): failures injected into dk's writes.
 //!
-//! Every error is an [`Error`] named like the exception Python raises in the same place, so a refusal and an
-//! unexpected error read the same in the panel and in the log.
+//! Every error is an [`Error`]. Code that handles one apart from the others asks for its [`Error::errno`] ([`ENOENT`]) or
+//! compares its [`Error::name`] with a constant ([`process::TIMED_OUT`], [`fs::UNSAFE_PATH`], the plugin's own).
 
 pub mod args;
 mod errno;
@@ -42,10 +42,13 @@ use std::fmt;
 
 /// The backend runtime ([`dk_plugin`]): a plugin depends on `deckykit` only and reaches it here, so there is one copy.
 pub use dk_plugin as plugin;
-pub use errno::{python_name, strerror};
+pub use errno::{ENOENT, python_name, strerror};
 pub use serde_json::{Map, Value, json};
 
-/// An error as Python would raise it: its exception class, its text and, for an `OSError`, its errno.
+/// The name of an error for a value dk was given and does not take: a limit, a file name, an entry of a record.
+pub const INVALID: &str = "ValueError"; // this and the other names keep the values plugins compared with as literals
+
+/// An error: its text, a name when code tells it from others, and the errno of a system error.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Error(Box<Inner>);
 
@@ -59,7 +62,8 @@ struct Inner {
 }
 
 impl Error {
-    /// An exception of class `name` (`"TypeError"`, `"ValueError"`, the plugin's own) with `str(e)` = `message`.
+    /// An error that code tells from others by `name`, a constant: `const BUSY: &str = "Busy"`. With nobody asking for
+    /// the name it is an [`Error::other`].
     pub fn new(name: impl Into<Cow<'static, str>>, message: impl Into<String>) -> Self {
         Self(Box::new(Inner {
             name: name.into(),
@@ -70,12 +74,22 @@ impl Error {
         }))
     }
 
-    /// A refusal written for users (`dk_rpc.boundary(shown=...)`): the panel shows its text as it is.
+    /// An error nobody handles apart from others: only its text, for the log.
+    ///
+    /// ```
+    /// let error = dk::Error::other("the profile has no name");
+    /// assert_eq!((error.name(), error.to_string().as_str()), ("", "the profile has no name"));
+    /// ```
+    pub fn other(message: impl Into<String>) -> Self {
+        Self::new("", message)
+    }
+
+    /// A refusal written for users: the panel shows its text as it is.
     pub fn refusal(message: impl Into<String>) -> Self {
         Self::new("RuntimeError", message).into_refusal()
     }
 
-    /// An `OSError` with this errno, as the system raises it: its class follows the errno (PEP 3151).
+    /// A system error with this errno; its name follows the errno ([`python_name`]).
     pub fn os(errno: Option<i32>, detail: &str) -> Self {
         let message = match errno {
             Some(n) if detail.is_empty() => format!("[Errno {n}] {}", strerror(n)),
@@ -87,30 +101,30 @@ impl Error {
         error
     }
 
-    /// This error, answered to the panel as a refusal (its type is among the boundary's `shown` ones).
+    /// This error, answered to the panel as a refusal.
     pub fn into_refusal(mut self) -> Self {
         self.0.refusal = true;
         self
     }
 
-    /// A field the refusal's answer carries beside `error` (`dk_rpc.boundary(extra=...)`); `ok`, `error` and
-    /// `state` are never replaced.
+    /// A field the refusal's answer carries beside `error`; `ok`, `error` and `state` are never replaced.
     pub fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
         self.0.extra.insert(key.to_owned(), value.into());
         self
     }
 
-    /// The exception's class, as `type(e).__name__`.
+    /// What tells this error from others; compare it with a constant, a system error by its [`Error::errno`]. Empty for
+    /// an [`Error::other`].
     pub fn name(&self) -> &str {
         &self.0.name
     }
 
-    /// `str(e)`.
+    /// The text, without the name.
     pub fn message(&self) -> &str {
         &self.0.message
     }
 
-    /// An `OSError`'s errno.
+    /// A system error's errno: `error.errno() == Some(dk::ENOENT)`.
     pub fn errno(&self) -> Option<i32> {
         self.0.errno
     }
@@ -125,8 +139,8 @@ impl Error {
         &self.0.extra
     }
 
-    /// The text for users (`dk_fs.shown`): an `OSError` names its full path, so only its description (glibc's
-    /// strerror, else its class); `UnsafePath` names no folder above its file, so it stays; anything else as it is.
+    /// The text for users: a system error names its full path, so only its description (glibc's strerror, else its
+    /// name); [`fs::UNSAFE_PATH`] names no folder above its file, so it stays; anything else as it is.
     pub fn shown(&self) -> String {
         if self.is_os() && self.name() != fs::UNSAFE_PATH {
             return match self.errno() {
@@ -137,7 +151,7 @@ impl Error {
         self.message().to_owned()
     }
 
-    /// Whether Python would raise this as an `OSError` (or a subclass: `UnsafePath`, `FileNotFoundError`...).
+    /// Whether the system refused something: an errno, a system error's name or [`fs::UNSAFE_PATH`].
     pub fn is_os(&self) -> bool {
         let name = self.name();
         self.errno().is_some()
@@ -152,12 +166,13 @@ fn python_name_is_os(name: &str) -> bool {
 }
 
 impl fmt::Display for Error {
-    /// As the last line of Python's traceback: `FileNotFoundError: [Errno 2] No such file or directory`.
+    /// For the log: `Busy: the fan is held`, or only the name or the text when the other is empty.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.message().is_empty() {
-            return f.write_str(self.name());
+        match (self.name(), self.message()) {
+            (name, "") => f.write_str(name),
+            ("", message) => f.write_str(message),
+            (name, message) => write!(f, "{name}: {message}"),
         }
-        write!(f, "{}: {}", self.name(), self.message())
     }
 }
 
@@ -254,16 +269,11 @@ fn home_from(vars: [Option<std::ffi::OsString>; 2]) -> Result<std::path::PathBuf
         .flatten()
         .map(std::path::PathBuf::from)
         .find(|p| p.is_absolute())
-        .ok_or_else(|| {
-            Error::new(
-                "EnvironmentError",
-                "the user's home folder is not known (DECKY_USER_HOME, HOME)",
-            )
-        })
+        .ok_or_else(|| Error::other("the user's home folder is not known (DECKY_USER_HOME, HOME)"))
 }
 
 /// Work off the event loop's thread (file work on a slow card must not stall the plugin's other calls); a panic in
-/// it is a `PanicException`.
+/// it is the error [`panicked`].
 pub async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
@@ -272,10 +282,16 @@ pub async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|_| Err(panicked()))
 }
 
-/// The error of a panic. Without its message, which may hold a path or a secret and would get into the plugin's log.
-pub(crate) fn panicked() -> Error {
+/// The error of a task that panicked (`spawn_local`, `catch_unwind`; [`blocking`] gives it itself). Without the panic's
+/// message, which may hold a path or a secret and would get into the plugin's log.
+pub fn panicked() -> Error {
     Error::new("PanicException", "the log has its file and line")
 }
+
+/// The Rust examples of the guide, compiled and run with the doc tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/GUIDE.md")]
+struct Guide;
 
 #[cfg(test)]
 mod tests {
@@ -289,7 +305,7 @@ mod tests {
                 panic!("secret=token123")
             }))
             .unwrap_err();
-        assert_eq!(e.name(), "PanicException");
+        assert_eq!(e, super::panicked());
         assert!(!e.message().contains("token123"), "{}", e.message());
     }
 
@@ -310,12 +326,7 @@ mod tests {
             super::home_from([some(""), some(abs)]).unwrap(),
             std::path::PathBuf::from(abs)
         );
-        assert_eq!(
-            super::home_from([None, some("relative")])
-                .unwrap_err()
-                .name(),
-            "EnvironmentError"
-        );
+        assert!(super::home_from([None, some("relative")]).is_err());
         assert!(super::home_from([None, None]).is_err());
     }
 
@@ -339,8 +350,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn os_errors_are_named_and_shown_like_pythons() {
+    fn system_errors_are_told_apart_by_errno_and_shown_without_their_path() {
         let e = Error::from(std::io::Error::from(std::io::ErrorKind::NotFound));
+        assert_eq!(e.errno(), Some(ENOENT));
         assert_eq!(e.name(), "FileNotFoundError");
         assert_eq!(e.shown(), "No such file or directory");
         assert_eq!(
@@ -352,7 +364,7 @@ mod tests {
             (e.name(), e.shown().as_str()),
             ("OSError", "Input/output error")
         );
-        assert_eq!(Error::new("ValueError", "bad").shown(), "bad");
+        assert_eq!(Error::other("bad").shown(), "bad");
         let e = Error::from(std::io::Error::other("odd"));
         assert_eq!((e.name(), e.shown().as_str()), ("OSError", "OSError"));
     }

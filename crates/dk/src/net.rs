@@ -66,10 +66,17 @@ pub const MAX_BODY: usize = 256 * 1024 * 1024;
 pub const USER_AGENT: &str = "DeckyKit/1 (Decky Loader plugin)";
 const MAX_REDIRECTS: usize = 10;
 
-/// A request that failed or was refused (`dk_net.NetError`, `TooLarge`, `Mismatch`; a bad bound is a `ValueError`).
+/// The kind of a request that failed, unless it is one of those below.
+pub const NET_ERROR: &str = "NetError";
+/// The kind of the error for an answer larger than the limit.
+pub const TOO_LARGE: &str = "TooLarge";
+/// The kind of the error for a file with another SHA-256 than expected.
+pub const MISMATCH: &str = "Mismatch";
+
+/// A request that failed or was refused.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NetError {
-    /// Python's class: `NetError`, `TooLarge`, `Mismatch` or `ValueError`.
+    /// [`NET_ERROR`], [`TOO_LARGE`], [`MISMATCH`], or [`crate::INVALID`] for options or an address dk does not take.
     pub kind: &'static str,
     /// Why, without the URL.
     pub message: String,
@@ -82,7 +89,7 @@ pub struct NetError {
 impl NetError {
     fn new(message: impl Into<String>) -> Self {
         Self {
-            kind: "NetError",
+            kind: NET_ERROR,
             message: message.into(),
             status: None,
             tls: false,
@@ -537,7 +544,7 @@ fn check_bounds(options: &Options) -> Result<(), NetError> {
     let (limit, deadline) = (options.limit, options.deadline);
     if !(1..=MAX_BODY).contains(&limit) {
         return Err(NetError::of(
-            "ValueError",
+            crate::INVALID,
             format!("limit must be 1..{MAX_BODY}"),
         ));
     }
@@ -546,14 +553,14 @@ fn check_bounds(options: &Options) -> Result<(), NetError> {
             "deadline must be in (0, {}] seconds",
             MAX_DEADLINE.as_secs()
         );
-        return Err(NetError::of("ValueError", message));
+        return Err(NetError::of(crate::INVALID, message));
     }
     if let Some((first, last)) = options.range
         && (first > last || last - first >= limit as u64)
     {
         let message =
             "byte_range must be (first, last) with 0 <= first <= last, at most limit bytes";
-        return Err(NetError::of("ValueError", message));
+        return Err(NetError::of(crate::INVALID, message));
     }
     Ok(())
 }
@@ -607,7 +614,7 @@ async fn open(
     let mut url_now = check_url(url, options.hosts)?;
     let initial_host = url_now.host.clone();
     let mut method = hyper::Method::from_bytes(method.as_bytes())
-        .map_err(|_| NetError::of("ValueError", "not an HTTP method"))?;
+        .map_err(|_| NetError::of(crate::INVALID, "not an HTTP method"))?;
     let mut body = Bytes::copy_from_slice(body);
     let mut cross_host = false;
     for redirect in 0..=MAX_REDIRECTS {
@@ -787,7 +794,7 @@ async fn send_once(
     headers.insert(hyper::header::CONNECTION, HeaderValue::from_static("close"));
     if let Some((first, last)) = options.range {
         let range = HeaderValue::from_str(&format!("bytes={first}-{last}"))
-            .map_err(|_| NetError::of("ValueError", "not a header value"))?;
+            .map_err(|_| NetError::of(crate::INVALID, "not a header value"))?;
         headers.insert(hyper::header::RANGE, range);
     }
     for (name, value) in &options.headers {
@@ -800,9 +807,9 @@ async fn send_once(
             continue;
         }
         let name = HeaderName::from_bytes(name.as_bytes())
-            .map_err(|_| NetError::of("ValueError", "not a header name"))?;
+            .map_err(|_| NetError::of(crate::INVALID, "not a header name"))?;
         let value = HeaderValue::from_str(value)
-            .map_err(|_| NetError::of("ValueError", "not a header value"))?;
+            .map_err(|_| NetError::of(crate::INVALID, "not a header value"))?;
         headers.insert(name, value);
     }
     let reply = tokio::time::timeout(TIMEOUT, sender.send_request(request)).await;
@@ -837,7 +844,7 @@ async fn read_body(
     let expected = header(&head.headers, "content-length")
         .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|v| v.parse::<u64>().ok());
-    let too_large = || NetError::of("TooLarge", "larger than expected");
+    let too_large = || NetError::of(TOO_LARGE, "larger than expected");
     if expected.is_some_and(|n| n > limit as u64) {
         return Err(too_large());
     }
@@ -906,7 +913,7 @@ async fn fetch(
 fn mismatch(sha256: Option<&str>, digest: &str) -> Result<(), NetError> {
     match sha256 {
         Some(expected) if !expected.is_empty() && digest != expected.to_ascii_lowercase() => Err(
-            NetError::of("Mismatch", "not the expected file (SHA-256 differs)"),
+            NetError::of(MISMATCH, "not the expected file (SHA-256 differs)"),
         ),
         _ => Ok(()),
     }

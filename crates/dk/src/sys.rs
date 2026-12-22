@@ -41,7 +41,7 @@ pub fn amdgpu_info(node: &Path, query: u32, out: &mut [u8]) -> Result<(), Error>
     const _: () = assert!(std::mem::size_of::<Request>() == 32);
 
     let size =
-        u32::try_from(out.len()).map_err(|_| Error::new("ValueError", "answer too large"))?;
+        u32::try_from(out.len()).map_err(|_| Error::new(crate::INVALID, "answer too large"))?;
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -69,10 +69,10 @@ pub fn amdgpu_info(node: &Path, query: u32, out: &mut [u8]) -> Result<(), Error>
     Ok(())
 }
 
-/// Only Linux has amdgpu: Python's `import fcntl` failed elsewhere.
+/// Only Linux has amdgpu.
 #[cfg(not(target_os = "linux"))]
 pub fn amdgpu_info(_node: &Path, _query: u32, _out: &mut [u8]) -> Result<(), Error> {
-    Err(Error::new("ImportError", "No module named 'fcntl'"))
+    Err(Error::other("only Linux has amdgpu"))
 }
 
 /// The child `command` starts gets SIGTERM when the thread that starts it ends (Linux's parent-death signal is per

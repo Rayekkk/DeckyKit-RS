@@ -6,8 +6,29 @@
 - **Backend:** from `Plugin::run` on, a panic anywhere, also in a background task, leaves an ERROR line in the plugin's log
   with the file and line. The panic's message goes only to stderr, because it may hold a path or a secret; before, the
   log had the message of a panic in `on_main` or in a method, and nothing about one in a background task.
+- **Backend:** methods take typed arguments. With `use dk::rpc::TypedMethods` a method is
+  `.rpc(&rpc, "set_on", &["on"], &[], |(on,): (bool,)| …)`: any type `serde` reads, defaults as before. A wrong type or number
+  of arguments is one error, `dk::args::BAD_ARGUMENTS`; the log says which argument, never its value, and the method does not
+  run. `Methods` with `|[on]|` and JSON values works as before; a file imports one of the two.
+- **Backend:** `Boundary::handler`, for a table of calls: a method there may take `Vec<Value>`.
+- **Backend:** constants for the names of dk's errors: `dk::INVALID`, `dk::process::TIMED_OUT` and `FAILED`,
+  `dk::net::NET_ERROR`, `TOO_LARGE` and `MISMATCH`, and `dk::ENOENT` for `Error::errno`. These names have the values they
+  had before, so code that compares them with a text still works.
+- **Backend:** `dk::Error::other`, an error with only a text, `dk::panicked`, the error of a task that panicked, and
+  `dk::rpc::UNEXPECTED`.
 
 ### 🔧 Changed
+- **Backend:** the panel shows `Unexpected error. Details are in the Decky log.` without the name of a Python exception in
+  it; the log still has the error's name and text. A plugin's tests that expect the old text need the new one.
+- **Backend** (breaking): `dk::args::bind` no longer takes the method's name, and gives any `dk::args::Args`: a tuple of
+  types, `[Value; N]` or `Vec<Value>`. The error for a wrong number of arguments has another name (`BadArguments`, before
+  `TypeError`) and a shorter text.
+- **Backend:** a method whose lists name another number of arguments than it takes stops the plugin's start, so its first test
+  finds it. Before, only a call of that method failed.
+- **Backend:** `Record::place` into a game folder that is gone gives an error with the errno, so the user reads
+  "No such file or directory" instead of "FileNotFoundError".
+- **Backend:** other names for errors no plugin tells apart: `dk::INVALID` for an entry the record does not have (before
+  `KeyError`) and for an empty command (before `IndexError`), none for an unknown home folder (before `EnvironmentError`).
 - **Checks:** `check-rust.sh` runs clippy on every crate of the workspace, and an `#[allow(…)]` or `#[expect(…)]` without
   a `reason` fails it. A plugin adds the missing reasons when it moves to this version.
 - **Backend:** the answer of a plain `.method(…)` that panicked says only that it panicked, without the panic's message.

@@ -104,7 +104,7 @@ fn check(data: &Value, validate: Option<dk_json::Validate>) -> Result<(), String
 fn plain_name(name: &str) -> Result<(), Error> {
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
         return Err(Error::new(
-            "ValueError",
+            crate::INVALID,
             format!("not a file name: {name:?}"),
         ));
     }
@@ -171,12 +171,12 @@ impl Record {
     pub fn add(&mut self, key: &str, mut entry: Value) -> Result<(), Error> {
         self.refuse_if_broken()?;
         let Some(map) = entry.as_object_mut() else {
-            return Err(Error::new("ValueError", "an entry is an object"));
+            return Err(Error::new(crate::INVALID, "an entry is an object"));
         };
         map.entry("files").or_insert_with(|| json!({}));
         let mut entries = self.entries.clone();
         entries.insert(key.to_owned(), entry);
-        check(&Value::Object(entries.clone()), None).map_err(|e| Error::new("ValueError", e))?;
+        check(&Value::Object(entries.clone()), None).map_err(|e| Error::new(crate::INVALID, e))?;
         let before = std::mem::replace(&mut self.entries, entries);
         self.save().inspect_err(|_| self.entries = before)
     }
@@ -280,13 +280,10 @@ impl Record {
         plain_name(name)?;
         let folder = self
             .target_dir(key)
-            .ok_or_else(|| Error::new("KeyError", format!("{key:?}")))?;
+            .ok_or_else(|| Error::new(crate::INVALID, format!("no entry {key:?}")))?;
         if !folder.is_dir() {
             // an uninstalled game: never make its folder again just to hold the plugin's file
-            return Err(Error::new(
-                "FileNotFoundError",
-                "the game's folder is not there",
-            ));
+            return Err(Error::os(Some(crate::ENOENT), "the game's folder"));
         }
         let target = folder.join(name);
         let sha = super::sha256(data);

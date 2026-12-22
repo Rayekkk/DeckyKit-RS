@@ -20,7 +20,7 @@ use crate::Error;
 
 /// Nesting deeper than this is refused (`dk_fs.MAX_JSON_DEPTH`).
 pub const MAX_DEPTH: usize = 64;
-/// The class of an error for content that cannot be used (`dk_fs.Damaged`, a `ValueError`).
+/// The name of the error for content that cannot be used.
 pub const DAMAGED: &str = "Damaged";
 
 /// A `Damaged` error.

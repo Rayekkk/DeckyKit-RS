@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use dk::fs::{Json, load_settings, write_json};
+use dk::json;
 use dk::plugin::{Plugin, warn};
-use dk::rpc::{Boundary, Methods, Ready, ok};
-use dk::{Error, json};
+use dk::rpc::{Boundary, Ready, TypedMethods, ok};
 
 fn plugin(path: PathBuf, ready: Ready) -> Plugin {
     let rpc = Boundary::new(Some(ready.clone()));
@@ -18,16 +18,13 @@ fn plugin(path: PathBuf, ready: Ready) -> Plugin {
     let (get, set, boot) = (on.clone(), on.clone(), on);
     let (save, load) = (path.clone(), path);
     Plugin::new()
-        .rpc(&rpc, "get_state", &[], &[], move |[]| {
+        .rpc(&rpc, "get_state", &[], &[], move |()| {
             let on = get.get();
             async move { Ok(ok(Some(json!({ "on": on })))) }
         })
-        .rpc(&rpc, "set_on", &["on"], &[], move |[value]| {
+        .rpc(&rpc, "set_on", &["on"], &[], move |(value,): (bool,)| {
             let (on, path) = (set.clone(), save.clone());
             async move {
-                let value = value
-                    .as_bool()
-                    .ok_or_else(|| Error::refusal("on must be true or false"))?;
                 write_json(&path, &json!({ "on": value }), &Json::default())?;
                 on.set(value);
                 Ok(ok(Some(json!({ "on": value }))))
@@ -59,6 +56,7 @@ fn main() {
 mod tests {
     use super::*;
     use dk::fs::{fault, read_json};
+    use dk::rpc::UNEXPECTED;
 
     /// The plugin on a settings file in a folder of its own.
     fn fixture(name: &str) -> (Plugin, PathBuf) {
@@ -82,7 +80,7 @@ mod tests {
             json!({"on": true})
         );
         let refused = plugin.call("set_on", vec![json!("yes")]).unwrap();
-        assert_eq!(refused["error"], "on must be true or false");
+        assert_eq!(refused["error"], UNEXPECTED);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

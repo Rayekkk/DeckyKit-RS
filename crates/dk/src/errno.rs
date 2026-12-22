@@ -140,7 +140,8 @@ pub(crate) const STRERROR: [&str; 134] = [
     "Memory page has hardware error",
 ];
 
-pub(crate) const ENOENT: i32 = 2;
+/// The errno of a file or folder that is not there.
+pub const ENOENT: i32 = 2;
 pub(crate) const EACCES: i32 = 13;
 pub(crate) const EEXIST: i32 = 17;
 
@@ -152,7 +153,7 @@ pub fn strerror(errno: i32) -> String {
     }
 }
 
-/// The class Python raises for an `OSError` with this errno (PEP 3151).
+/// The name of a system error with this errno: Python's class for it (PEP 3151), which the panels and logs have had.
 pub fn python_name(errno: Option<i32>) -> &'static str {
     match errno {
         Some(2) => "FileNotFoundError",

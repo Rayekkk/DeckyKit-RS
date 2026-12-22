@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
-//! The RPC contract (DeckyKit D2, `dk_rpc.py`): every method the panel calls answers `{"ok": bool, "error"?: str,
-//! "state"?: ...}` and no error ever reaches the panel as an exception.
+//! The RPC contract (DeckyKit D2): every method the panel calls answers `{"ok": bool, "error"?: str, "state"?: ...}`,
+//! and the text of an unexpected error never reaches the panel.
 //!
 //! ```no_run
-//! use dk::rpc::{Boundary, Methods, Ready, ok};
+//! use dk::rpc::{Boundary, Ready, TypedMethods, ok};
 //!
 //! let ready = Ready::new();
 //! let rpc = Boundary::new(Some(ready.clone())).log_fails(true);
 //! dk_plugin::Plugin::new()
-//!     .rpc(&rpc, "get_state", &[], &[], |[]| async { Ok(ok(Some(dk::json!({"on": true})))) })
-//!     .rpc(&rpc, "set_on", &["on"], &[], |[on]| async move { Ok(ok(Some(on))) })
+//!     .rpc(&rpc, "get_state", &[], &[], |()| async { Ok(ok(Some(dk::json!({"on": true})))) })
+//!     .rpc(&rpc, "set_on", &["on"], &[], |(on,): (bool,)| async move { Ok(ok(Some(dk::json!({"on": on})))) })
 //!     .on_main(move || async move {
 //!         // load the settings...
 //!         ready.set(); // also after a failure: calls then answer instead of waiting
@@ -19,18 +19,19 @@
 //!     .run()
 //! ```
 //!
-//! Guarantees (those of `dk_rpc.boundary`, the same texts):
+//! Guarantees:
 //! - A method runs only once `ready` is set, and answers `fail()` instead of hanging when it is not set within `wait`
 //!   (60 s): "The plugin is still starting or failed to start. Details are in the Decky log."
-//! - Its arguments are bound like Python's (`dk::args`): too few or too many is an unexpected `TypeError`.
-//! - An unexpected error (also a panic) is logged and answered as `Unexpected error (<Python's class>). Details are
-//!   in the Decky log.`; its text may hold a path, so it never reaches the panel.
+//! - It gets its arguments as the types it names, with the defaults for those left out ([`crate::args`]); a wrong number
+//!   or type is an unexpected error, and the method does not run.
+//! - An unexpected error (also a panic) is logged and answered as [`UNEXPECTED`]; its text may hold a path, so it never
+//!   reaches the panel.
 //! - A refusal ([`Error::refusal`], [`Error::into_refusal`]) is answered with its text as it is, logged as one warning
 //!   line; with `state` the refusal carries the plugin's state (a failing state is logged and left out); its
 //!   [`Error::with`] fields go beside `error` and never replace `ok`, `error` or `state`.
 //! - With `log_fails` a `fail()` the method returns itself is logged as a refusal too.
 //! - A method that keeps failing the same way logs it once until it succeeds again (the panel polls).
-//! - With `private` (errors may hold tokens) an unexpected error is logged with the method and its class only.
+//! - With `private` (errors may hold tokens) an unexpected error is logged with the method and its name only.
 //!
 //! Deliberately not here: what `dk_rpc.end_listener_at_eof` patches (the shim of dk-plugin handles Decky's socket),
 //! timeouts of the work itself (`dk::process`, `dk::net` have their own).
@@ -45,11 +46,14 @@ use serde_json::{Map, Value};
 use tokio::sync::Notify;
 
 use crate::Error;
+use crate::args::Args;
 
 /// How long a call waits for the plugin's start (`dk_rpc.WAIT`).
 pub const WAIT: Duration = Duration::from_secs(60);
 const STARTING: &str =
     "The plugin is still starting or failed to start. Details are in the Decky log.";
+/// What the panel gets for an error not written for users.
+pub const UNEXPECTED: &str = "Unexpected error. Details are in the Decky log.";
 
 /// A successful answer, with the new state when there is one.
 pub fn ok(state: Option<Value>) -> Value {
@@ -177,8 +181,12 @@ impl Boundary {
         self
     }
 
-    /// The method `name(self, *required, *optional)` for `dk_plugin::Plugin::method`.
-    pub fn wrap<const N: usize, F, Fut>(
+    /// The method `name` behind this boundary, for `dk_plugin::Plugin::method`; [`TypedMethods::rpc`] does both.
+    ///
+    /// # Panics
+    ///
+    /// When `method` takes another number of arguments than `required` and `optional` name.
+    pub fn handler<A, F, Fut>(
         &self,
         name: &str,
         required: &[&str],
@@ -186,9 +194,14 @@ impl Boundary {
         method: F,
     ) -> impl Fn(Vec<Value>) -> Boxed<Result<Value, String>> + 'static
     where
-        F: Fn([Value; N]) -> Fut + 'static,
+        A: Args + 'static,
+        F: Fn(A) -> Fut + 'static,
         Fut: Future<Output = Result<Value, Error>> + 'static,
     {
+        assert!(
+            A::fits(required.len() + optional.len()),
+            "{name}: the method takes another number of arguments than it names"
+        );
         let call = Rc::new(Call {
             boundary: self.clone(),
             name: name.to_owned(),
@@ -204,6 +217,21 @@ impl Boundary {
             let (call, method) = (call.clone(), method.clone());
             Box::pin(async move { Ok(call.answer(args, method).await) })
         }
+    }
+
+    /// [`Boundary::handler`] for a method that takes `[Value; N]`.
+    pub fn wrap<const N: usize, F, Fut>(
+        &self,
+        name: &str,
+        required: &[&str],
+        optional: &[(&str, Value)],
+        method: F,
+    ) -> impl Fn(Vec<Value>) -> Boxed<Result<Value, String>> + 'static
+    where
+        F: Fn([Value; N]) -> Fut + 'static,
+        Fut: Future<Output = Result<Value, Error>> + 'static,
+    {
+        self.handler(name, required, optional, method)
     }
 }
 
@@ -224,9 +252,10 @@ impl Call {
         }
     }
 
-    async fn answer<const N: usize, F, Fut>(&self, args: Vec<Value>, method: Rc<F>) -> Value
+    async fn answer<A, F, Fut>(&self, args: Vec<Value>, method: Rc<F>) -> Value
     where
-        F: Fn([Value; N]) -> Fut + 'static,
+        A: Args + 'static,
+        F: Fn(A) -> Fut + 'static,
         Fut: Future<Output = Result<Value, Error>> + 'static,
     {
         let b = &self.boundary;
@@ -252,10 +281,10 @@ impl Call {
             .iter()
             .map(|(k, v)| (k.as_str(), v.clone()))
             .collect();
-        let result = match crate::args::bind::<N>(name, args, &required, &optional) {
-            Ok(values) => {
+        let result = match crate::args::bind::<A>(args, &required, &optional) {
+            Ok(args) => {
                 // a panic answers this call as an unexpected error and leaves the others running
-                let run = tokio::task::spawn_local(async move { method(values).await });
+                let run = tokio::task::spawn_local(async move { method(args).await });
                 run.await.unwrap_or_else(|_| Err(crate::panicked()))
             }
             Err(e) => Err(e),
@@ -288,15 +317,8 @@ impl Call {
                 let state = match &b.state {
                     Some(state) => {
                         let state = state.clone();
-                        let res = match tokio::task::spawn_local(async move { state().await }).await
-                        {
-                            Ok(r) => r,
-                            Err(err) if err.is_panic() => {
-                                Err(Error::new("PanicException", "state callback panicked"))
-                            }
-                            Err(err) => Err(Error::new("CancelledError", err.to_string())),
-                        };
-                        match res {
+                        let run = tokio::task::spawn_local(async move { state().await });
+                        match run.await.unwrap_or_else(|_| Err(crate::panicked())) {
                             Ok(value) => Some(value),
                             Err(error) => {
                                 let text = self.report(
@@ -321,22 +343,17 @@ impl Call {
                     &self.report(&format!("{name} failed"), &e),
                     key,
                 );
-                fail(
-                    format!(
-                        "Unexpected error ({}). Details are in the Decky log.",
-                        e.name()
-                    ),
-                    None,
-                )
+                fail(UNEXPECTED, None)
             }
         }
     }
 
-    /// The log line of an error: with its text, or when private only its class.
+    /// The log line of an error: with its text, or when private only its name.
     fn report(&self, text: &str, error: &Error) -> String {
-        match self.boundary.private {
-            true => format!("{text} ({}; private details omitted)", error.name()),
-            false => format!("{text}: {error}"),
+        match (self.boundary.private, error.name()) {
+            (true, "") => format!("{text} (private details omitted)"),
+            (true, name) => format!("{text} ({name}; private details omitted)"),
+            (false, _) => format!("{text}: {error}"),
         }
     }
 }
@@ -348,9 +365,51 @@ fn text(value: &Value) -> String {
     }
 }
 
-/// `Plugin::new().rpc(&boundary, "name", &["arg"], &[("opt", json!(1))], |[arg, opt]| async move { ... })`.
+/// `Plugin::new().rpc(&boundary, "name", &["arg"], &[("opt", json!(1))], |(arg, opt): (String, u32)| async move { ... })`.
+pub trait TypedMethods: Sized {
+    /// A method of the panel behind `boundary`: the names of its arguments, the defaults of the optional ones, and the
+    /// function that takes them all as a tuple ([`Args`]). Keep both lists literal: the plugin's contract test reads them.
+    ///
+    /// # Panics
+    ///
+    /// When `method` takes another number of arguments than the lists name.
+    fn rpc<A, F, Fut>(
+        self,
+        boundary: &Boundary,
+        name: &str,
+        required: &[&str],
+        optional: &[(&str, Value)],
+        method: F,
+    ) -> Self
+    where
+        A: Args + 'static,
+        F: Fn(A) -> Fut + 'static,
+        Fut: Future<Output = Result<Value, Error>> + 'static;
+}
+
+impl TypedMethods for dk_plugin::Plugin {
+    fn rpc<A, F, Fut>(
+        self,
+        boundary: &Boundary,
+        name: &str,
+        required: &[&str],
+        optional: &[(&str, Value)],
+        method: F,
+    ) -> Self
+    where
+        A: Args + 'static,
+        F: Fn(A) -> Fut + 'static,
+        Fut: Future<Output = Result<Value, Error>> + 'static,
+    {
+        self.method(name, boundary.handler(name, required, optional, method))
+    }
+}
+
+/// [`TypedMethods`] for methods that take their arguments as JSON values, `|[arg, opt]| async move { ... }`: for plugins
+/// that have not moved yet. Its own trait, as Rust cannot tell the types of `|[arg, opt]|` from [`TypedMethods::rpc`]; a
+/// file imports one of the two.
 pub trait Methods: Sized {
-    /// A method of the panel behind `boundary`; its arguments are bound like Python's.
+    /// As [`TypedMethods::rpc`]; the method checks the types itself.
     fn rpc<const N: usize, F, Fut>(
         self,
         boundary: &Boundary,
@@ -377,16 +436,19 @@ impl Methods for dk_plugin::Plugin {
         F: Fn([Value; N]) -> Fut + 'static,
         Fut: Future<Output = Result<Value, Error>> + 'static,
     {
-        let wrapped = boundary.wrap(name, required, optional, method);
-        self.method(name, wrapped)
+        self.method(name, boundary.wrap(name, required, optional, method))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Boundary, Ready, STARTING, TypedMethods, UNEXPECTED, fail, ok, with};
+    use crate::Error;
     use dk_plugin::Plugin;
     use serde_json::json;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+    use std::time::Duration;
 
     type Lines = Rc<RefCell<Vec<(String, String)>>>;
 
@@ -424,13 +486,13 @@ mod tests {
     fn an_unexpected_error_is_logged_and_never_reaches_the_panel() {
         let (lines, log) = logged();
         let rpc = Boundary::new(None).log_to(log);
-        let plugin = Plugin::new().rpc(&rpc, "boom", &[], &[], |[]| async {
+        let plugin = Plugin::new().rpc(&rpc, "boom", &[], &[], |()| async {
             Err(Error::os(Some(2), "'/home/deck/secret'"))
         });
         let answer = plugin.call("boom", vec![]).unwrap();
         assert_eq!(
             answer,
-            json!({"ok": false, "error": "Unexpected error (FileNotFoundError). Details are in the Decky log."})
+            json!({"ok": false, "error": "Unexpected error. Details are in the Decky log."})
         );
         assert!(!answer.to_string().contains("/home/deck"));
         assert_eq!(lines.borrow()[0].0, "ERROR");
@@ -445,40 +507,56 @@ mod tests {
     fn a_panic_is_an_unexpected_error_too() {
         let (lines, log) = logged();
         let rpc = Boundary::new(None).log_to(log);
-        let plugin = Plugin::new().rpc(&rpc, "boom", &[], &[], |[]| async {
+        let plugin = Plugin::new().rpc(&rpc, "boom", &[], &[], |()| async {
             panic!("secret=token123")
         });
         let answer = plugin.call("boom", vec![]).unwrap();
-        assert_eq!(
-            answer["error"],
-            "Unexpected error (PanicException). Details are in the Decky log."
-        );
+        assert_eq!(answer["error"], UNEXPECTED);
         let line = &lines.borrow()[0].1;
         assert!(line.starts_with("boom failed: PanicException"), "{line}");
         assert!(!line.contains("token123"), "{line}");
     }
 
     #[test]
-    fn wrong_arguments_are_a_type_error() {
+    fn a_method_gets_the_types_it_names_and_wrong_arguments_are_one_error() {
         let (lines, log) = logged();
         let rpc = Boundary::new(None).log_to(log);
-        let plugin = Plugin::new().rpc(&rpc, "set", &["value"], &[], |[v]| async move {
-            Ok(ok(Some(v)))
+        let runs = Rc::new(Cell::new(0));
+        let count = runs.clone();
+        let plugin = Plugin::new().rpc(
+            &rpc,
+            "set",
+            &["name", "on"],
+            &[("times", json!(1))],
+            move |(name, on, times): (String, bool, u32)| {
+                count.set(count.get() + 1);
+                async move { Ok(ok(Some(json!([name, on, times])))) }
+            },
+        );
+        assert_eq!(
+            plugin.call("set", vec![json!("a"), json!(true)]).unwrap(),
+            json!({"ok": true, "state": ["a", true, 1]})
+        );
+        for (args, why) in [
+            (json!(["a"]), "the number of arguments is 1, not 2 to 3"),
+            (json!(["a", "token123"]), "argument 2 has a wrong type"),
+        ] {
+            let args = args.as_array().unwrap().clone();
+            assert_eq!(plugin.call("set", args).unwrap(), fail(UNEXPECTED, None));
+            let logged = lines.borrow_mut().pop().unwrap();
+            let line = format!("set failed: BadArguments: {why}");
+            assert_eq!(logged, ("ERROR".into(), line));
+        }
+        assert_eq!(runs.get(), 1, "a refused call does not run the method");
+    }
+
+    #[test]
+    #[should_panic(expected = "set: the method takes another number of arguments than it names")]
+    fn lists_that_do_not_match_the_method_stop_the_plugins_start() {
+        let rpc = Boundary::new(None);
+        let _ = Plugin::new().rpc(&rpc, "set", &["on"], &[], |(_, _): (bool, bool)| async {
+            Ok(ok(None))
         });
-        assert_eq!(
-            plugin.call("set", vec![json!(3)]).unwrap(),
-            json!({"ok": true, "state": 3})
-        );
-        let answer = plugin.call("set", vec![]).unwrap();
-        assert_eq!(
-            answer["error"],
-            "Unexpected error (TypeError). Details are in the Decky log."
-        );
-        assert!(
-            lines.borrow()[0]
-                .1
-                .contains("Plugin.set() missing 1 required positional argument: 'value'")
-        );
     }
 
     #[test]
@@ -487,7 +565,7 @@ mod tests {
         let rpc = Boundary::new(None)
             .log_to(log)
             .state(|| async { Ok(json!({"on": false})) });
-        let plugin = Plugin::new().rpc(&rpc, "set", &[], &[], |[]| async {
+        let plugin = Plugin::new().rpc(&rpc, "set", &[], &[], |()| async {
             Err(Error::refusal("This device is not supported")
                 .with("retry_after", 3)
                 .with("ok", true))
@@ -510,8 +588,8 @@ mod tests {
         let (lines, log) = logged();
         let rpc = Boundary::new(None)
             .log_to(log)
-            .state(|| async { Err(Error::new("KeyError", "'x'")) });
-        let plugin = Plugin::new().rpc(&rpc, "set", &[], &[], |[]| async {
+            .state(|| async { Err(Error::other("no state")) });
+        let plugin = Plugin::new().rpc(&rpc, "set", &[], &[], |()| async {
             Err(Error::refusal("no"))
         });
         assert_eq!(
@@ -531,7 +609,7 @@ mod tests {
         let rpc = Boundary::new(None).log_to(log).log_fails(true);
         let fails = Rc::new(Cell::new(true));
         let switch = fails.clone();
-        let plugin = Plugin::new().rpc(&rpc, "poll", &[], &[], move |[]| {
+        let plugin = Plugin::new().rpc(&rpc, "poll", &[], &[], move |()| {
             let fails = switch.get();
             async move { Ok(if fails { fail("busy", None) } else { ok(None) }) }
         });
@@ -554,13 +632,22 @@ mod tests {
     fn a_private_boundary_logs_no_message() {
         let (lines, log) = logged();
         let rpc = Boundary::new(None).log_to(log).private(true);
-        let plugin = Plugin::new().rpc(&rpc, "login", &[], &[], |[]| async {
-            Err(Error::new("ValueError", "token=abc123"))
-        });
+        let plugin = Plugin::new()
+            .rpc(&rpc, "login", &[], &[], |()| async {
+                Err(Error::new("Expired", "token=abc123"))
+            })
+            .rpc(&rpc, "logout", &[], &[], |()| async {
+                Err(Error::other("token=abc123"))
+            });
         plugin.call("login", vec![]).unwrap();
+        plugin.call("logout", vec![]).unwrap();
+        let lines: Vec<String> = lines.borrow().iter().map(|line| line.1.clone()).collect();
         assert_eq!(
-            lines.borrow()[0].1,
-            "login failed (ValueError; private details omitted)"
+            lines,
+            [
+                "login failed (Expired; private details omitted)",
+                "logout failed (private details omitted)"
+            ]
         );
     }
 
@@ -570,7 +657,7 @@ mod tests {
         let rpc = Boundary::new(Some(Ready::new()))
             .wait(Duration::from_millis(50))
             .log_to(log);
-        let plugin = Plugin::new().rpc(&rpc, "get", &[], &[], |[]| async { Ok(ok(None)) });
+        let plugin = Plugin::new().rpc(&rpc, "get", &[], &[], |()| async { Ok(ok(None)) });
         assert_eq!(plugin.call("get", vec![]).unwrap(), fail(STARTING, None));
         assert_eq!(
             lines.borrow()[0].1,
@@ -583,7 +670,7 @@ mod tests {
         let ready = Ready::new();
         let order = Rc::new(RefCell::new(vec![]));
         let seen = order.clone();
-        let get = Boundary::new(Some(ready.clone())).wrap("get", &[], &[], move |[]| {
+        let get = Boundary::new(Some(ready.clone())).handler("get", &[], &[], move |()| {
             let seen = seen.clone();
             async move {
                 seen.borrow_mut().push("call");
@@ -613,7 +700,7 @@ mod tests {
             })
             .log_to(log)
             .private(true);
-        let plugin = Plugin::new().rpc(&rpc, "save", &[], &[], |[]| async {
+        let plugin = Plugin::new().rpc(&rpc, "save", &[], &[], |()| async {
             Err(Error::refusal("bad input"))
         });
         let answer = plugin.call("save", vec![]).unwrap();
@@ -623,5 +710,34 @@ mod tests {
                 && msg.contains("PanicException; private details omitted")
                 && !msg.contains("secret=token123")
         }));
+    }
+}
+
+#[cfg(test)]
+mod value_tests {
+    use super::{Boundary, Methods, UNEXPECTED, ok};
+    use dk_plugin::Plugin;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_method_may_take_its_arguments_as_they_came() {
+        let rpc = Boundary::new(None);
+        let default = [("b", json!(1))];
+        let list = |args: Vec<Value>| async { Ok(ok(Some(Value::Array(args)))) };
+        let plugin = Plugin::new()
+            .rpc(&rpc, "none", &[], &[], |[]| async { Ok(ok(None)) })
+            .rpc(&rpc, "array", &["a"], &default, |[a, b]| async move {
+                Ok(ok(Some(json!([a, b]))))
+            })
+            .method("list", rpc.handler("list", &["a"], &default, list));
+        assert_eq!(plugin.call("none", vec![]).unwrap(), ok(None));
+        for name in ["array", "list"] {
+            let answer = plugin.call(name, vec![json!("x")]).unwrap();
+            assert_eq!(answer, ok(Some(json!(["x", 1]))), "{name}");
+            for args in [vec![], vec![json!(1); 3]] {
+                let answer = plugin.call(name, args).unwrap();
+                assert_eq!(answer["error"], UNEXPECTED, "{name}");
+            }
+        }
     }
 }
