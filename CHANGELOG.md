@@ -73,6 +73,8 @@
 - **Backend:** `dk_plugin::homebrew_dir()`. A plugin that needs the folder reads `DECKY_HOME` itself.
 - **Panel:** the package's `./steam` export. The types of the Steam client stay at
   `node_modules/@rayek/deckykit/frontend/steam.d.ts`, where the plugins take them from.
+- **Checks:** the test helpers `_harness.py` and `rpc_contract.py` no longer check a backend in Python, nor stand in for the
+  `decky` module. A plugin copies both files, and `test_rpc_contract_rust.py`, when it moves to this version.
 
 ## [0.5.0] - 2026-12-21
 
