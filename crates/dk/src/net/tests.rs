@@ -244,6 +244,7 @@ fn only_plain_https_on_port_443() {
         "https://example.com/x",
         "HTTPS://Example.com:443/a?b=1",
         "https://[::1]/",
+        "https://example.com/a file?q=a b", // a space is encoded, not refused
     ] {
         assert!(check_url(good, None).is_ok(), "{good}");
     }
@@ -455,6 +456,11 @@ fn the_limits_of_an_address_and_a_request() {
         range: Some((0, 999)),
         ..options()
     }));
+    assert!(ok(Options {
+        limit: 1,
+        range: Some((4, 4)), // one byte
+        ..options()
+    }));
     assert!(!ok(Options {
         limit: MAX_BODY + 1,
         ..options()
@@ -661,7 +667,8 @@ fn a_refused_connection_is_a_network_error() {
             e.message,
             "could not connect ([Errno 111] Connection refused)"
         );
-        assert!(!e.tls);
+        assert!(!e.tls && !is_certificate_error(&e));
+        assert_eq!(e.to_string(), e.message);
     });
 }
 
@@ -682,6 +689,34 @@ fn connection_failures_read_as_in_python() {
         reason(&gai("Try again")),
         "[Errno -3] Temporary failure in name resolution"
     );
+    for (musl, shown) in [
+        ("Invalid flags", "[Errno -1] Bad value for ai_flags"),
+        (
+            "Non-recoverable error",
+            "[Errno -4] Non-recoverable failure in name resolution",
+        ),
+        (
+            "No address associated with hostname",
+            "[Errno -5] No address associated with hostname",
+        ),
+        (
+            "Unrecognized address family or invalid length",
+            "[Errno -6] ai_family not supported",
+        ),
+        (
+            "Unrecognized socket type",
+            "[Errno -7] ai_socktype not supported",
+        ),
+        (
+            "Unrecognized service",
+            "[Errno -8] Servname not supported for ai_socktype",
+        ),
+        ("Out of memory", "[Errno -10] Memory allocation failure"),
+        ("System error", "[Errno -11] System error"),
+        ("Overflow", "[Errno -12] Argument buffer overflow"),
+    ] {
+        assert_eq!(reason(&gai(musl)), shown);
+    }
     assert_eq!(
         reason(&gai("something new")),
         "failed to lookup address information: something new"
@@ -942,6 +977,117 @@ fn ssl_cert_file_replaces_the_roots_as_in_python() {
     let webpki = webpki_roots::TLS_SERVER_ROOTS.len();
     assert_eq!(roots_from(None).len(), webpki);
     assert_eq!(roots_from(Some(b"not a certificate")).len(), webpki);
+}
+
+/// Runs the test `name` once more in a process of its own, with `key` set: `true` there, `false` here once it passed.
+fn again_with(name: &str, key: &str, value: &Path) -> bool {
+    const AGAIN: &str = "DK_TEST_AGAIN";
+    if std::env::var_os(AGAIN).is_some() {
+        return true;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("net::tests::{name}")])
+        .env(AGAIN, "1")
+        .env(key, value)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && text.contains("1 passed"),
+        "{text}"
+    );
+    false
+}
+
+#[test]
+fn a_server_the_ssl_cert_file_trusts_is_trusted() {
+    if !cpu_supported() {
+        return;
+    }
+    let dir = crate::TempDir::new();
+    let file = dir.join("ca.pem");
+    std::fs::write(&file, CA).unwrap();
+    let name = "a_server_the_ssl_cert_file_trusts_is_trusted";
+    if !again_with(name, "SSL_CERT_FILE", &file) {
+        return;
+    }
+    let config = tls_config(); // the real one: no test server is set yet
+    block_on(async {
+        let (port, _) = server().await;
+        TEST.with(|t| *t.borrow_mut() = Some((port, config)));
+        let url = format!("https://127.0.0.1:{port}/file");
+        assert_eq!(get(&url, None, &options()).await.unwrap(), b"hello");
+    });
+}
+
+/// With a `getent` of its own in PATH: a `.local` name nobody on the network has to answer for.
+#[cfg(unix)]
+#[test]
+fn a_local_name_is_asked_of_the_system() {
+    let dir = crate::TempDir::new();
+    if !again_with("a_local_name_is_asked_of_the_system", "PATH", &dir.0) {
+        return;
+    }
+    let getent = Path::new(&std::env::var_os("PATH").unwrap()).join("getent");
+    let script = "#!/bin/sh
+[ \"$*\" = 'ahosts -- printer.local' ] || exit 2
+echo '127.0.0.1 STREAM printer.local'
+echo '127.0.0.1 DGRAM'
+echo '::1 STREAM'
+";
+    std::fs::write(&getent, script).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    std::fs::set_permissions(&getent, mode).unwrap();
+    block_on(async {
+        let found = lookup("printer.local", 443).await.unwrap();
+        let each_once = ["127.0.0.1:443", "[::1]:443"].map(|a| a.parse().unwrap());
+        assert_eq!(found, each_once);
+        assert!(lookup("other.local", 443).await.is_err());
+    });
+}
+
+/// `/dev/mqueue` is such a file system every user can write to; exFAT on an SD card is another.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_system_without_unnamed_files_still_gets_a_spool() {
+    let folder = Path::new("/dev/mqueue");
+    if !folder.is_dir() {
+        return;
+    }
+    let file = anonymous(folder).unwrap();
+    let ours = std::fs::read_link(format!(
+        "/proc/self/fd/{}",
+        std::os::fd::AsRawFd::as_raw_fd(&file)
+    ))
+    .unwrap();
+    let ours = ours.to_string_lossy().into_owned();
+    assert!(ours.contains(".dk-spool-"), "{ours}");
+    assert!(ours.ends_with(" (deleted)"), "{ours}");
+}
+
+/// Without it the program would be stopped, or every request refused, on the wrong processor.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_processor_check_agrees_with_the_kernel() {
+    let info = std::fs::read_to_string("/proc/cpuinfo").unwrap();
+    let (line, needed): (_, &[&str]) = if cfg!(target_arch = "aarch64") {
+        ("Features", &["aes", "sha2", "pmull", "asimd"])
+    } else {
+        let needed = &[
+            "aes",
+            "ssse3",
+            "avx",
+            "avx2",
+            "adx",
+            "bmi1",
+            "bmi2",
+            "pclmulqdq",
+        ];
+        ("flags", needed)
+    };
+    let flags = info.lines().find(|l| l.starts_with(line)).unwrap();
+    let has = |flag: &&str| flags.split_whitespace().any(|f| f == *flag);
+    assert_eq!(cpu_supported(), needed.iter().all(has));
 }
 
 #[test]
