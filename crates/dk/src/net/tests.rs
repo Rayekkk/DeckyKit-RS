@@ -382,6 +382,18 @@ fn address() -> impl Strategy<Value = String> {
         })
 }
 
+/// The page that redirects.
+fn page() -> impl Strategy<Value = Url> {
+    let host = prop::sample::select(vec!["a.b", "A.b:443", "a.b:8443", "[::1]"]);
+    (host, "(/[a./%?é]{0,10})?")
+        .prop_map(|(host, path)| Url::parse(&format!("https://{host}{path}")).unwrap())
+}
+
+/// The rest of a `Location`; no slash first, which would make `/` and `https:` name a host.
+fn rest() -> impl Strategy<Value = String> {
+    "([a-z0-9 .%?#&=@:é\\[\\]\\\\\u{1}][a-z0-9 .%?#&=@:é/\\[\\]\\\\\u{1}]{0,16})?"
+}
+
 proptest! {
     #[test]
     fn generated_addresses_parse_without_panicking(text in prop_oneof![address(), any::<String>()]) {
@@ -391,6 +403,39 @@ proptest! {
             let again = format!("https://{}{}", url.host_header(), url.target);
             prop_assert_eq!(Url::parse(&again), Some(url));
         }
+    }
+
+    #[test]
+    fn a_location_without_a_host_stays_on_the_server(from in page(), start in prop::sample::select(vec![
+        "/", "?", "#", "./", "../../", "a/", "a?u=", "https:", "HTTPS:/", "1a:", "é:",
+    ]), rest in rest()) {
+        let location = format!("{start}{rest}");
+        let joined = from.join(&location).unwrap();
+        let next = Url::parse(&joined).expect("an address");
+        prop_assert_eq!((&next.host, next.port), (&from.host, from.port));
+        prop_assert_eq!(check_url(&joined, Some(&[&from.host])).is_ok(), from.port == 443, "{}", joined);
+        let path = |url: &Url| url.target.split('?').next().unwrap().to_owned();
+        match start {
+            "#" => prop_assert_eq!(next, from),
+            "?" => prop_assert_eq!(path(&next), path(&from)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_location_with_a_host_or_another_scheme_is_kept_as_it_is(from in page(), start in prop::sample::select(vec![
+        "//", "https://", "HTTPS://", "http://", "http:", "ftp:", "a+b-c.1:",
+    ]), rest in rest()) {
+        let location = format!("{start}{rest}");
+        let scheme = if start == "//" { "https:" } else { "" };
+        prop_assert_eq!(from.join(&location), Some(format!("{scheme}{location}")));
+    }
+
+    #[test]
+    fn any_location_stays_on_the_server_or_names_where_it_goes(from in page(), location in any::<String>()) {
+        let joined = from.join(&location).unwrap();
+        let stays = Url::parse(&joined).is_some_and(|next| (&next.host, next.port) == (&from.host, from.port));
+        prop_assert!(stays || joined == location || joined == format!("https:{location}"), "{}", joined);
     }
 }
 

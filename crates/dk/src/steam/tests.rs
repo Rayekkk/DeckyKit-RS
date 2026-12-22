@@ -277,8 +277,77 @@ fn as_text(map: &Map) -> Map {
         .collect()
 }
 
+/// An `installdir` and whether it is a plain folder name.
+fn installdir() -> impl Strategy<Value = (String, bool)> {
+    prop_oneof![
+        "[A-Za-z0-9ż' .-]{0,12}[A-Za-z0-9ż']".prop_map(|name| (name, true)),
+        prop::sample::select(vec!["", ".", ".."]).prop_map(|name| (name.into(), false)),
+        "[a.]{0,3}[/\\\\\0][a./\\\\\0]{0,4}".prop_map(|name| (name, false)),
+    ]
+}
+
+/// A manifest with `other` entries around the ones that count.
+fn manifest(appid: Option<u64>, name: &str, installdir: &str, other: &Map) -> Vec<u8> {
+    let mut state = as_text(other);
+    if let Some(appid) = appid {
+        state.push(("appid".into(), Kv::U64(appid)));
+    }
+    state.push(("name".into(), text(name)));
+    state.push(("installdir".into(), text(installdir)));
+    state.push(("UserConfig".into(), Kv::Map(as_text(other))));
+    text_bytes(&vec![("AppState".into(), Kv::Map(state))])
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
+
+    #[test]
+    fn a_manifest_gives_its_app_only_with_an_id_and_a_plain_folder_name(
+        appid in prop::option::weighted(0.8, any::<u64>()),
+        name in key(),
+        (installdir, plain) in installdir(),
+        other in map(),
+    ) {
+        let library = Path::new("/games/library");
+        let expected = appid.filter(|_| plain).map(|appid| App {
+            appid,
+            name: if name.is_empty() { installdir.clone() } else { name.clone() },
+            folder: library.join("steamapps").join("common").join(&installdir),
+            library: library.to_owned(),
+        });
+        prop_assert_eq!(app(&manifest(appid, &name, &installdir, &other), library), expected);
+    }
+
+    #[test]
+    fn a_damaged_manifest_never_leads_out_of_the_library(
+        (installdir, _) in installdir(),
+        damage in prop::collection::vec(
+            (any::<prop::sample::Index>(), prop_oneof![prop::sample::select(b"\"\\/.{}\0".to_vec()), any::<u8>()]),
+            0..4,
+        ),
+        cut in prop::option::of(any::<prop::sample::Index>()),
+    ) {
+        let mut data = manifest(Some(620), "Portal 2", &installdir, &vec![]);
+        for (at, byte) in damage {
+            let at = at.index(data.len());
+            data[at] = byte;
+        }
+        if let Some(cut) = cut {
+            data.truncate(cut.index(data.len() + 1));
+        }
+        prop_assume!(cfg!(unix) || !data.contains(&b':')); // a drive letter, only on Windows
+        let library = Path::new("/games/library");
+        if let Some(app) = app(&data, library) {
+            prop_assert_eq!(app.folder.parent(), Some(&*library.join("steamapps").join("common")));
+            prop_assert!(app.folder.file_name().is_some(), "{:?}", app.folder);
+        }
+    }
+
+    #[test]
+    fn a_manifest_of_any_bytes_never_panics(data in prop::collection::vec(any::<u8>(), 0..256)) {
+        let _ = app(&data, Path::new("/games/library"));
+        let _ = app(&[b"\"AppState\" { ", &data[..]].concat(), Path::new("/games/library"));
+    }
 
     #[test]
     fn binary_kv_round_trips(map in map()) {

@@ -1027,7 +1027,208 @@ fn a_disk_error_is_a_message_without_the_path() {
     assert!(!error.contains(&*home.0.to_string_lossy()));
 }
 
+/// Whether unpacking `names` writes only below `DeckyLS/` and no entry replaces another, also ignoring case.
+fn unpacks_safely(names: &[String]) -> bool {
+    let paths: Vec<String> = names
+        .iter()
+        .map(|n| n.trim_end_matches('/').to_lowercase())
+        .collect();
+    let unique: std::collections::HashSet<&String> = paths.iter().collect();
+    let below_a_file = |path: &String| {
+        names.iter().zip(&paths).any(|(name, file)| {
+            !name.ends_with('/')
+                && path.starts_with(file.as_str())
+                && path[file.len()..].starts_with('/')
+        })
+    };
+    let safe = |part: &str| {
+        !["", ".", ".."].contains(&part)
+            && !part.contains(['\\', ':'])
+            && !part.contains(|c: char| c.is_ascii_control())
+    };
+    unique.len() == names.len()
+        && names.iter().all(|name| {
+            name.starts_with("DeckyLS/") && name.trim_end_matches('/').split('/').all(safe)
+        })
+        && !paths.iter().any(below_a_file)
+}
+
+/// A name for one more entry: mostly a good one, often one that meets another.
+fn entry_name() -> impl Strategy<Value = String> {
+    let part = prop_oneof![
+        6 => prop::sample::select(vec!["a", "A", "b.txt", "ż", "Ż", "main.py", "dist", "DIST", "..."]),
+        1 => prop::sample::select(vec![".", "..", "..", "/a", "a\\b", "c:", "\u{1}", "\u{7f}"]),
+    ];
+    let folder =
+        prop_oneof![12 => Just("DeckyLS"), 1 => Just("deckyls"), 1 => Just(""), 1 => Just("..")];
+    let end = prop::sample::select(vec!["", "/"]);
+    (folder, prop::collection::vec(part, 1..3), end)
+        .prop_map(|(folder, parts, end)| format!("{folder}/{}{end}", parts.join("/")))
+}
+
+type Version = ((u32, u32, u32), Option<u32>);
+
+/// A version and the number of its pre-release.
+fn version() -> impl Strategy<Value = Version> {
+    let part = || prop_oneof![4 => 0u32..=2, 1 => 0u32..=999_999, 1 => Just(999_999)];
+    let pre = prop_oneof![4 => 1u32..=11, 1 => Just(999_999)];
+    ((part(), part(), part()), prop::option::of(pre))
+}
+
+fn written(((major, minor, patch), pre): Version) -> String {
+    let pre = pre.map_or_else(String::new, |n| format!("-pre.{n}"));
+    format!("{major}.{minor}.{patch}{pre}")
+}
+
 proptest! {
+    #[test]
+    fn any_bytes_are_never_a_release_zip(data in prop::collection::vec(any::<u8>(), 0..512)) {
+        prop_assert!(updates(Path::new("")).validate(&data, "1.2.0").is_err());
+    }
+
+    #[test]
+    fn a_cut_release_zip_is_refused(cut in any::<prop::sample::Index>()) {
+        let zip = zip_of(&files("1.2.0"));
+        prop_assert!(updates(Path::new("")).validate(&zip[..cut.index(zip.len())], "1.2.0").is_err());
+    }
+
+    #[test]
+    fn a_zip_passes_only_when_its_entries_unpack_safely(names in prop::collection::vec(entry_name(), 0..4)) {
+        let mut all = files("1.2.0");
+        for name in names {
+            // the writer refuses the very same name twice
+            if !all.iter().any(|(known, _)| *known == name) {
+                all.push((name, b"x".to_vec()));
+            }
+        }
+        let names: Vec<String> = all.iter().map(|(name, _)| name.clone()).collect();
+        let passed = updates(Path::new("")).validate(&zip_of(&all), "1.2.0").is_ok();
+        prop_assert_eq!(passed, unpacks_safely(&names), "{:?}", names);
+    }
+
+    /// Damage in a field nobody reads may pass; what is unpacked is then still the release.
+    #[test]
+    fn a_damaged_release_zip_is_refused_or_still_whole(
+        kind in prop::option::of((any::<prop::sample::Index>(), 0u16..16)),
+        damage in prop::collection::vec(
+            (any::<prop::sample::Index>(), prop_oneof![(0u32..8).prop_map(|bit| 1u8 << bit), 1u8..]),
+            0..4,
+        ),
+    ) {
+        let good = files("1.2.0");
+        let mut zip = zip_of(&good);
+        if let Some((entry, kind)) = kind {
+            // the Unix mode of one entry: a link, a device...
+            let headers: Vec<usize> = (0..zip.len()).filter(|at| zip[*at..].starts_with(b"PK\x01\x02")).collect();
+            let mode = entry.get(&headers) + 40;
+            zip[mode..mode + 2].copy_from_slice(&(kind << 12 | 0o644).to_le_bytes());
+        }
+        for (at, bits) in damage {
+            let at = at.index(zip.len());
+            zip[at] ^= bits;
+        }
+        if updates(Path::new("")).validate(&zip, "1.2.0").is_ok() {
+            let mut archive = zip::ZipArchive::new(Cursor::new(&zip)).unwrap();
+            let mut found = vec![];
+            for i in 0..archive.len() {
+                let mut entry = archive.by_index(i).unwrap();
+                let kind = entry.external_attributes() >> 28;
+                prop_assert!([0, 0o4, 0o10].contains(&kind) && !entry.encrypted(), "{:o}", kind);
+                let mut data = vec![];
+                entry.read_to_end(&mut data).unwrap();
+                found.push((entry.name().unwrap().into_owned(), data));
+            }
+            let names: Vec<String> = found.iter().map(|(name, _)| name.clone()).collect();
+            prop_assert!(unpacks_safely(&names), "{:?}", names);
+            for file in good.iter().filter(|(name, _)| !name.ends_with('/')) {
+                prop_assert!(found.contains(file), "{} changed", file.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_download_folder_below_home_is_read_among_other_lines(
+        parts in prop::collection::vec("[A-Za-z0-9ż ()'.-]{0,8}[A-Za-z0-9ż]", 1..4),
+        before in prop::collection::vec("(#|#XDG_DOWNLOAD_DIR=|XDG_[A-CE-Z]{1,6}_DIR=)[ -~]{0,16}", 0..4),
+        after in prop::collection::vec("[ -~]{0,16}", 0..4),
+        start in prop::sample::select(vec!["$HOME", "/home/deck"]),
+        home in prop::sample::select(vec!["/home/deck", "/home/deck/"]),
+    ) {
+        let line = format!("XDG_DOWNLOAD_DIR=\"{start}/{}\"", parts.join("/"));
+        let text = [before, vec![line], after].concat().join("\n");
+        prop_assert_eq!(download_parts(&text, home), Some(parts));
+    }
+
+    #[test]
+    fn a_download_folder_never_leads_out_of_home(
+        start in prop::sample::select(vec!["$HOME/", "/home/deck/", "/", "$HOME", ""]),
+        parts in prop::collection::vec(
+            prop_oneof![
+                prop::sample::select(vec!["a", "b c", "", ".", "..", "$X", "`x`", "a\\b", "a\0"]).prop_map(str::to_owned),
+                any::<String>(),
+            ],
+            0..4,
+        ),
+        end in prop::sample::select(vec!["\"", "\"\n", ""]),
+    ) {
+        let text = format!("XDG_DOWNLOAD_DIR=\"{start}{}{end}", parts.join("/"));
+        if let Some(found) = download_parts(&text, "/home/deck") {
+            prop_assert!(!found.is_empty());
+            for part in &found {
+                prop_assert!(!["", ".", ".."].contains(&part.as_str()), "{:?}", found);
+                prop_assert!(!part.contains(['/', '\\', '$', '`', '\0']), "{:?}", found);
+            }
+        }
+    }
+
+    #[test]
+    fn any_user_dirs_file_never_panics(text in any::<String>(), home in any::<String>()) {
+        let _ = download_parts(&text, &home);
+        let _ = download_parts(&format!("XDG_DOWNLOAD_DIR=\"{text}\""), &home);
+    }
+
+    #[test]
+    fn a_newer_version_is_offered_and_a_pre_release_is_older_than_its_release(
+        installed in version(),
+        latest in version(),
+        same_release in any::<bool>(),
+    ) {
+        let latest = if same_release { (installed.0, latest.1) } else { latest };
+        let rank = |(release, pre): Version| (release, pre.is_none(), pre);
+        let newer = rank(latest) > rank(installed);
+        let (current, version) = (written(installed), written(latest));
+        prop_assert_eq!(version_key(&version).unwrap() > version_key(&current).unwrap(), newer);
+        let updates = Updates::new(Config::new(REPO, "DeckyLS", "DeckyLS", &current, Path::new("")));
+        let prerelease = latest.1.is_some();
+        let mut data = release(&version, b"zip");
+        data["prerelease"] = json!(prerelease);
+        let (view, _) = updates.parse(&data, prerelease).unwrap();
+        prop_assert_eq!(&view["latest_version"], &json!(version));
+        prop_assert_eq!(&view["update_available"], &json!(newer));
+        prop_assert_eq!(&view["download_available"], &json!(newer));
+    }
+
+    #[test]
+    fn only_x_y_z_and_x_y_z_pre_n_are_versions(
+        text in prop_oneof![
+            "(0|1|[0-9]{1,7})(\\.(0|1|[0-9]{1,7})){2}(-pre\\.(0|1|[0-9]{1,7}))?",
+            "[0-9]{1,2}(\\.[0-9]{1,2}){1,3}(-(pre|PRE|rc)\\.?[0-9]{0,2}){0,2}[ +.v-]?",
+            any::<String>(),
+        ],
+        prerelease in any::<bool>(),
+    ) {
+        let key = version_key(&text);
+        if let Ok((release, pre)) = key {
+            let pre = (pre != u32::MAX).then_some(pre);
+            prop_assert_eq!(written((release, pre)), text.clone());
+            prop_assert!(pre != Some(0) && [release.0, release.1, release.2].iter().all(|p| *p <= 999_999));
+        }
+        let mut data = release(&text, b"zip");
+        data["prerelease"] = json!(prerelease);
+        let accepted = updates(Path::new("")).parse(&data, prerelease).is_ok();
+        prop_assert_eq!(accepted, key.is_ok() && text.contains("-pre.") == prerelease);
+    }
+
     /// Every branch of `Updates::parse`: generated GitHub release answers with their assets, flags,
     /// page, body and asset flaws (0 is a correct asset; 1..=9 break one rule each).
     #[test]
