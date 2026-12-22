@@ -1256,7 +1256,7 @@ pub fn write_json(path: &Path, value: &Value, options: &Json) -> Result<bool, Er
     };
     match write_atomic(&copy, Content::Bytes(&data), &write) {
         Ok(_) => Ok(true),
-        Err(e) if e.is_os() => Ok(false), // the change is on disk; the copy is refreshed by the next read or write
+        Err(e) if e.is_os() => Ok(false), // the change is on disk; the next write refreshes the copy
         Err(e) => Err(e),
     }
 }
