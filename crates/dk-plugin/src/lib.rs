@@ -817,6 +817,7 @@ macro_rules! error { ($($t:tt)*) => { $crate::log($crate::Level::Error, &::std::
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use std::cell::Cell;
 
     fn plugin() -> (Plugin, Rc<Cell<u32>>) {
@@ -1107,6 +1108,24 @@ mod tests {
             ("CET", 0),
         ] {
             assert_eq!(parse_offset(zone), offset, "{zone:?}");
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn the_offset_of_any_text_is_at_most_99_hours_and_99_minutes(
+            text in prop_oneof![any::<String>(), "[-+]?[0-9]{0,24}", "[-+0-9٣é: \n]{0,12}"],
+        ) {
+            prop_assert!(parse_offset(&text).abs() <= 99 * 3600 + 99 * 60);
+        }
+
+        #[test]
+        fn the_offset_of_any_zone(
+            west in any::<bool>(), hours in 0..24_i64, minutes in 0..60_i64, end in "[ \t\r\n]{0,3}",
+        ) {
+            let (sign, east) = if west { ('-', -1) } else { ('+', 1) };
+            let zone = format!("{sign}{hours:02}{minutes:02}{end}");
+            prop_assert_eq!(parse_offset(&zone), east * (hours * 3600 + minutes * 60));
         }
     }
 

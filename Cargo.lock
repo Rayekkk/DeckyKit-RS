@@ -160,6 +160,7 @@ name = "dk-plugin"
 version = "0.5.0"
 dependencies = [
  "libc",
+ "proptest",
  "serde",
  "serde_json",
  "tokio",
