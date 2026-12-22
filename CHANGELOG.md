@@ -38,8 +38,8 @@
 
 ### 🐛 Fixed
 - **Backend:** a number with a long fraction in a JSON file is read exactly; its last digit could change before.
-- **Build:** `build-backend.sh` packs the program cargo has just built also when `CARGO_TARGET_DIR` or a cargo config moves
-  the build folder; before, an old program from `backend/target` could get into the package without an error.
+- **Build:** `build-backend.sh` always builds in `backend/target`, also when `CARGO_TARGET_DIR` or a cargo config names another
+  folder; before, an old program from `backend/target` could get into the package without an error.
 
 ## [0.5.0] - 2026-12-21
 
