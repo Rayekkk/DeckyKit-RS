@@ -38,8 +38,8 @@ Everything a plugin takes from here comes from one tag, so Cargo, npm and the wo
 | **cargo-deny** | For the licence and source checks (CI runs it) |
 
 Not checked yet: `plugin-release.yml` has not made a release. Test builds of the plugins with a Rust backend have run on a
-Legion Go 2 (DeckyLS, DeckyVibranceHDR, DeckyEQ, FSR4Injector, DeckyBlackout) and an AYANEO 3 (Ayaneo3Companion); what was
-tested is in each plugin's guide. Between releases all nine plugins build from the branch `next`.
+Legion Go 2 (DeckyLS, DeckyVibranceHDR, DeckyEQ, FSR4Injector, DeckyBlackout) and an AYANEO 3 (Ayaneo3Companion). Between
+releases a plugin may build from the branch `next`.
 
 ## Installation
 
