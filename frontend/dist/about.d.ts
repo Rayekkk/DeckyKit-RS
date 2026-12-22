@@ -34,9 +34,13 @@ type Answer<T> = T | {
     error?: string;
     state?: Omit<T, "ok" | "error">;
 };
+/** Stable releases only, or also pre-releases (X.Y.Z-pre.N). */
+export type UpdateChannel = "stable" | "beta";
 export interface UpdateClient {
-    check(): Promise<Answer<UpdateCheck>>;
-    download(expectedVersion: string): Promise<Answer<UpdateDownload>>;
+    check(channel?: UpdateChannel): Promise<Answer<UpdateCheck>>;
+    download(expectedVersion: string, channel?: UpdateChannel): Promise<Answer<UpdateDownload>>;
+    /** Both calls take the channel, so the user may choose it. */
+    channels?: boolean;
 }
 interface UpdateState {
     busy: "check" | "download" | null;
@@ -47,6 +51,7 @@ interface UpdateState {
     auto: boolean;
     /** The user hid UpdateBanner for good. */
     bannerHidden: boolean;
+    channel: UpdateChannel;
 }
 /** How often a watched controller looks whether its daily check is due. */
 export declare const UPDATE_WATCH_MS: number;
@@ -61,6 +66,9 @@ export declare class UpdateController {
     private nextAuto;
     private timer?;
     private badged?;
+    /** Goes up with every change of the channel: a request from before it is stale. */
+    private turn;
+    readonly channels: boolean;
     constructor(client: UpdateClient, log?: string);
     getSnapshot: () => UpdateState;
     subscribe: (listener: () => void) => () => void;
@@ -89,6 +97,8 @@ export declare class UpdateController {
     setAuto(on: boolean): void;
     /** The second toggle: no UpdateBanner on the main page, for good; About and Decky's badge still offer the update. */
     setBannerHidden(hidden: boolean): void;
+    /** The user's choice: nothing of the old channel stays, and the new one is checked now. */
+    setChannel(channel: UpdateChannel): void;
     /** `expected`: the version the Download button showed; another one means the check changed meanwhile. */
     run(kind: "check" | "download", expected?: string | undefined, quiet?: boolean): Promise<void>;
 }

@@ -439,6 +439,92 @@ test('Hide update banner: no banner on the main page, kept per plugin; About sti
   same([new X(client, 'kept').getSnapshot().bannerHidden, new X(client, 'other').getSnapshot().bannerHidden], [true, false]);
 });
 
+const channelChoice = u => all(u.view()).find(n => n.type === 'DropdownItem' && n.props.label === 'Update channel');
+
+/** A controller whose client takes the channel; each request waits until the test answers it. */
+function channels(log = 'x', t = setup()) {
+  const asked = [], installs = [];
+  t.h.window.DeckyBackend = { call: async (...args) => { installs.push(args); } };
+  const ask = kind => (...args) => new Promise((resolve, reject) => { asked.push({ kind, args, resolve, reject }); });
+  const controller = new t.x.UpdateController({ check: ask('check'), download: ask('download'), channels: true }, log);
+  let badges = new Map();
+  t.h.window.DeckyPluginLoader = { deckyState: { setUpdates: next => { badges = next; }, publicState: () => ({ updates: badges }) } };
+  const view = () => t.show('UpdateSection', { controller, version: '1.0.0', home: '/home/deck' });
+  const row = () => find(view(), 'Field').props.label;
+  const banner = () => t.show('UpdateBanner', { controller, onOpen() {} });
+  const choose = data => channelChoice({ view }).props.onChange({ data });
+  return { ...t, controller, asked, installs, view, row, banner, choose, badges: () => [...badges.values()].map(b => b.name) };
+}
+const newer = version => ({ ...available, latest_version: version, plugin: 'X', url: `https://example/${version}.zip`, sha256: 'ab' });
+
+test('a client without channels shows no choice and is called as before, whatever is stored', async () => {
+  const t = setup(), args = [];
+  t.h.window.localStorage.setItem('dk-updates-beta:x', '1');
+  const controller = new t.x.UpdateController({ check: async (...a) => { args.push(a); return available; },
+    download: async (...a) => { args.push(a); return zip; } }, 'x');
+  assert.equal(channelChoice({ view: () => t.show('UpdateSection', { controller, version: '1.0.0' }) }), undefined);
+  controller.setChannel('beta');
+  await controller.run('check');
+  await controller.run('download');
+  same([controller.getSnapshot().channel, args], ['stable', [[], ['1.0.1']]]);
+});
+
+test('Update channel: Stable by default, kept per plugin, named in every request', async () => {
+  const u = channels();
+  const choice = channelChoice(u).props;
+  same([choice.selectedOption, choice.rgOptions.map(o => o.label), choice.description],
+    ['stable', ['Stable', 'Beta'], 'Beta also offers test versions before their full release.']);
+  u.choose('beta'); await settle();
+  same([u.asked[0].kind, u.asked[0].args], ['check', ['beta']], 'Beta is checked at once');
+  u.asked[0].resolve(newer('1.1.0-pre.1')); await settle();
+  same([channelChoice(u).props.selectedOption, u.row(), u.badges()], ['beta', 'Update available', ['1.1.0-pre.1']]);
+  void u.controller.run('download'); await settle();
+  same(u.asked[1].args, ['1.1.0-pre.1', 'beta']);
+  assert.equal(channels('x', u).controller.getSnapshot().channel, 'beta', 'kept');
+  assert.equal(channels('other', u).controller.getSnapshot().channel, 'stable', 'per plugin');
+  u.choose('beta');
+  assert.equal(u.asked.length, 2, 'the same channel again asks nothing');
+});
+
+test('back to Stable: the offer, the download, the banner and the badge of a pre-release go at once', async () => {
+  const u = channels();
+  u.choose('beta'); u.asked[0].resolve(newer('1.1.0-pre.1')); await settle();
+  void u.controller.run('download'); u.asked[1].resolve({ ...zip, version: '1.1.0-pre.1' }); await settle();
+  assert.equal(u.row(), '1.1.0-pre.1 downloaded');
+  assert.notEqual(u.banner(), null);
+  u.choose('stable'); await settle();
+  same([u.row(), u.banner(), u.badges()], ['Installed version 1.0.0', null, []]);
+  same(u.asked[2].args, ['stable']);
+  u.asked[2].resolve({ ...available, update_available: false, latest_version: '1.0.0' }); await settle();
+  assert.equal(u.row(), 'Up to date');
+  u.controller.setAuto(false);
+  u.choose('beta'); await settle();
+  assert.equal(u.asked.length, 4, 'a choice is checked also with automatic checks off');
+  u.asked[3].resolve(newer('1.1.0-pre.1')); await settle();
+  same([u.row(), u.badges()], ['Update available', []], 'but gives no badge then');
+});
+
+test('a channel changed during a check or a download: the late answer of the old one counts for nothing', async () => {
+  for (const late of [r => r.resolve(newer('1.1.0-pre.1')), r => r.resolve({ ok: false, error: 'Offline.' }), r => r.reject(new Error('gone'))]) {
+    const u = channels();
+    u.choose('beta'); u.choose('stable');
+    same(u.asked.map(r => r.args[0]), ['beta', 'stable'], 'the new channel does not wait for the old one');
+    late(u.asked[0]); await settle();
+    same([u.controller.getSnapshot().busy, u.row(), u.badges()], ['check', 'Installed version 1.0.0', []]);
+    assert.equal(find(u.view(), 'Field', 'Could not complete'), undefined);
+    u.asked[1].resolve(newer('1.0.1')); await settle();
+    same([u.controller.getSnapshot().busy, u.controller.getSnapshot().check.latest_version, u.badges()], [null, '1.0.1', ['1.0.1']]);
+  }
+  const d = channels();
+  d.choose('beta'); d.asked[0].resolve(newer('1.1.0-pre.1')); await settle();
+  void d.controller.run('download');
+  d.choose('stable');
+  d.asked[1].resolve({ ...zip, version: '1.1.0-pre.1' }); await settle();
+  same([d.installs, d.controller.getSnapshot().download], [[], undefined], "Decky's install window stays closed");
+  d.asked[2].resolve(newer('1.0.1')); await settle();
+  same([d.row(), d.badges()], ['Update available', ['1.0.1']]);
+});
+
 test("Decky's badge: added for any store, kept over Decky's own writes, not when frozen, gone with the plugin", async () => {
   const release = { ...available, plugin: 'X', url: 'https://example/X.zip', sha256: 'ab' };
   const u = updater(() => release);

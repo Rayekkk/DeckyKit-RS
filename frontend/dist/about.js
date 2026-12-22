@@ -6,11 +6,11 @@ import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-run
 // reason a newer release has no ZIP, ~/ paths, a failed re-check drops the old offer), LegionGo2Companion
 // src/updates.tsx and desktop/native/updates.mjs (D2 answers wrapped as state, the download checks the version the
 // button showed, failures in the console, the About page order and texts), docs/UI.md §3.
-// Guarantees: one request at a time, and none after dispose(); a check that fails (refused, rejected with an Error or
-// a string, no answer) shows "Could not complete" with its error and offers no download from an earlier check; a download runs only for
-// the version the last check offered (and the button showed), and is confirmed only when the backend returns a path
-// for exactly that version; right after it Decky is asked to install that very ZIP (file://, its SHA-256, the
-// backend's plugin name), so Decky's own confirmation opens; nothing is installed without it; Install X downloads
+// Guarantees: one request at a time (a change of the channel starts the next one), and none after dispose(); a check
+// that fails (refused, rejected with an Error or a string, no answer) shows "Could not complete" with its error and
+// offers no download from an earlier check; a download runs only for the version the last check offered (and the
+// button showed), and is confirmed only when the backend returns a path for exactly that version;
+// right after it Decky is asked to install that very ZIP (file://, its SHA-256, the backend's plugin name), so Decky's own confirmation opens; nothing is installed without it; Install X downloads
 // (so verifies) again first, because Decky removes the old plugin before it compares the hash; a re-check keeps a
 // download of the same version, a failed one keeps it on screen; an answer without update_available is a failure, never "Up to date"; answers are read as dk_update's own
 // ({ok, ...fields}) or wrapped as D2 state ({ok, error, state}); the states and texts are UI.md §3's table; a saved
@@ -34,14 +34,18 @@ import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-run
 // localStorage under the `log` name), which also takes the badge away (on again puts the last check's badge back);
 // Check for updates always works. The second
 // toggle hides UpdateBanner for good (kept the same way); it still registers its way back to About.
-// Deliberately not here: update toasts, a beta channel, installing without Decky's confirmation, RPC names, a way
+// A client with `channels: true` gets the choice of Stable (the default) or Beta in UpdateSection, kept the same way;
+// its calls then name the channel. A change drops the old channel's offer, download and badge at once and checks the new
+// one, also with automatic checks off; a request still running for the old channel is forgotten, whatever it answers.
+// Without `channels` nothing changes: no choice is shown, the calls get no channel and mean Stable.
+// Deliberately not here: update toasts, installing without Decky's confirmation, RPC names, a way
 // back to the official store (Decky's own Store channel setting does that).
-import { ConfirmModal, Field, Navigation, PanelSection, PanelSectionRow, showModal, ToggleField } from "@decky/ui";
+import { ConfirmModal, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, showModal, ToggleField } from "@decky/ui";
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "./result";
 import { ActionButton, Chevron, colors, confirmAction, Icon, infoRow, notify } from "./ui";
 // Per plugin, in the frontend ("1"/"0"): no name or blocked storage means the default, for this session only.
-const AUTO_KEY = "dk-updates-auto:", BANNER_KEY = "dk-updates-banner-hidden:";
+const AUTO_KEY = "dk-updates-auto:", BANNER_KEY = "dk-updates-banner-hidden:", BETA_KEY = "dk-updates-beta:";
 const readFlag = (key, name, fallback) => {
     try {
         const value = name ? localStorage.getItem(key + name) : null;
@@ -120,6 +124,8 @@ export class UpdateController {
         this.listeners = new Set();
         this.closed = false;
         this.nextAuto = 0;
+        /** Goes up with every change of the channel: a request from before it is stale. */
+        this.turn = 0;
         this.getSnapshot = () => this.state;
         this.subscribe = (listener) => {
             this.listeners.add(listener);
@@ -127,7 +133,9 @@ export class UpdateController {
         };
         this.revealNext = null;
         this.revealUntil = 0;
-        this.state = { busy: null, auto: readFlag(AUTO_KEY, log, true), bannerHidden: readFlag(BANNER_KEY, log, false) };
+        this.channels = client.channels === true;
+        this.state = { busy: null, auto: readFlag(AUTO_KEY, log, true), bannerHidden: readFlag(BANNER_KEY, log, false),
+            channel: this.channels && readFlag(BETA_KEY, log, false) ? "beta" : "stable" };
     }
     dispose() {
         if (this.timer !== undefined)
@@ -211,6 +219,17 @@ export class UpdateController {
         writeFlag(BANNER_KEY, this.log, hidden);
         this.publish({ ...this.state, bannerHidden: hidden });
     }
+    /** The user's choice: nothing of the old channel stays, and the new one is checked now. */
+    setChannel(channel) {
+        if (this.closed || !this.channels || channel === this.state.channel)
+            return;
+        writeFlag(BETA_KEY, this.log, channel === "beta");
+        this.turn++;
+        if (this.badged)
+            badge(this.badged);
+        this.publish({ ...this.state, channel, busy: null, check: undefined, download: undefined, error: undefined });
+        void this.run("check");
+    }
     /** `expected`: the version the Download button showed; another one means the check changed meanwhile. */
     async run(kind, expected = this.state.check?.latest_version, quiet = false) {
         if (this.closed || this.state.busy)
@@ -222,9 +241,12 @@ export class UpdateController {
         this.publish({ ...this.state, busy: kind, error: quiet ? this.state.error : undefined });
         if (kind === "check")
             this.nextAuto = Date.now() + 10 * 60000;
+        const turn = this.turn, channel = this.channels ? [this.state.channel] : [];
         try {
             if (kind === "check") {
-                const result = unwrap(await this.client.check());
+                const result = unwrap(await this.client.check(...channel));
+                if (turn !== this.turn)
+                    return;
                 if (!result?.ok)
                     throw new Error(result?.error || "Could not check GitHub releases. Try again.");
                 // An answer without the release facts must not read as "Up to date".
@@ -237,7 +259,9 @@ export class UpdateController {
                     download: this.state.download?.version === result.latest_version ? this.state.download : undefined });
             }
             else {
-                const result = unwrap(await this.client.download(expected));
+                const result = unwrap(await this.client.download(expected, ...channel));
+                if (turn !== this.turn)
+                    return;
                 if (!result?.ok || !result.path || !result.sha256 || !result.plugin || result.version !== expected) {
                     throw new Error(result?.error || "Could not confirm the downloaded ZIP. Try again.");
                 }
@@ -247,6 +271,8 @@ export class UpdateController {
             }
         }
         catch (error) {
+            if (turn !== this.turn)
+                return;
             if (this.log && !this.closed)
                 console.warn(`[${this.log}] updates.${kind}_failed`);
             // A failed re-check the user asked for must not keep offering the previous result's download.
@@ -255,7 +281,8 @@ export class UpdateController {
                     error: errorText(error, "The update request failed. Try again.") });
         }
         finally {
-            this.publish({ ...this.state, busy: null });
+            if (turn === this.turn)
+                this.publish({ ...this.state, busy: null });
         }
     }
 }
@@ -326,6 +353,7 @@ export function ReleaseNotes({ text, max = Infinity, compact = false }) {
     const { rows, more } = noteRows(text, max, compact);
     return _jsxs("div", { children: [rows, more && _jsx("div", { children: "\u2026" })] });
 }
+const CHANNELS = [{ data: "stable", label: "Stable" }, { data: "beta", label: "Beta" }];
 // A subscription, not useSyncExternalStore: the plugins' vm test harness has only the classic hooks.
 function useUpdates(controller) {
     const [view, setView] = useState(controller.getSnapshot);
@@ -375,7 +403,7 @@ export function UpdateSection({ controller, version, home = "", install = INSTAL
                                 Navigation?.OpenQuickAccessMenu?.(DECKY_TAB);
                                 void controller.returnToNotes(opened, () => notesRow.current);
                             });
-                        }, children: _jsx(Chevron, {}) }) }) }), _jsx(PanelSectionRow, { children: _jsx(ActionButton, { disabled: view.busy !== null, onClick: () => void controller.run("check"), children: view.busy === "check" ? "Checking GitHub…" : "Check for updates" }) }), offer?.update_available && offer.download_available && latest && _jsx(PanelSectionRow, { children: _jsx("div", { ref: button, children: _jsx(ActionButton, { disabled: view.busy !== null, onClick: () => void controller.run("download", latest), children: view.busy === "download" ? "Downloading ZIP…" : saved ? `Install ${latest}` : `Update to ${latest}` }) }) }), view.error && infoRow("Could not complete", _jsx("div", { role: "alert", children: view.error })), _jsx(PanelSectionRow, { children: _jsx(ToggleField, { label: "Check automatically", checked: view.auto, onChange: on => controller.setAuto(on), description: "Once a day. A newer version shows at the top of the main page and in Decky's plugin list." }) }), _jsx(PanelSectionRow, { children: _jsx(ToggleField, { label: "Hide update banner", checked: view.bannerHidden, onChange: hidden => controller.setBannerHidden(hidden), description: "No banner at the top of the main page. Updates stay here and in Decky's plugin list." }) })] });
+                        }, children: _jsx(Chevron, {}) }) }) }), _jsx(PanelSectionRow, { children: _jsx(ActionButton, { disabled: view.busy !== null, onClick: () => void controller.run("check"), children: view.busy === "check" ? "Checking GitHub…" : "Check for updates" }) }), offer?.update_available && offer.download_available && latest && _jsx(PanelSectionRow, { children: _jsx("div", { ref: button, children: _jsx(ActionButton, { disabled: view.busy !== null, onClick: () => void controller.run("download", latest), children: view.busy === "download" ? "Downloading ZIP…" : saved ? `Install ${latest}` : `Update to ${latest}` }) }) }), view.error && infoRow("Could not complete", _jsx("div", { role: "alert", children: view.error })), controller.channels && _jsx(PanelSectionRow, { children: _jsx(DropdownItem, { layout: "below", childrenContainerWidth: "max", label: "Update channel", description: "Beta also offers test versions before their full release.", rgOptions: CHANNELS, selectedOption: view.channel, onChange: option => controller.setChannel(option.data) }) }), _jsx(PanelSectionRow, { children: _jsx(ToggleField, { label: "Check automatically", checked: view.auto, onChange: on => controller.setAuto(on), description: "Once a day. A newer version shows at the top of the main page and in Decky's plugin list." }) }), _jsx(PanelSectionRow, { children: _jsx(ToggleField, { label: "Hide update banner", checked: view.bannerHidden, onChange: hidden => controller.setBannerHidden(hidden), description: "No banner at the top of the main page. Updates stay here and in Decky's plugin list." }) })] });
 }
 /** Rayek's plugin store (RayekDeckyStore): Decky's Custom store channel at this address. */
 export const STORE_URL = "https://decky.rayek.workers.dev";
