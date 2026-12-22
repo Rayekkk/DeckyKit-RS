@@ -209,6 +209,16 @@ fn an_entry_of_another_shape_is_damage_and_never_added() {
 }
 
 #[test]
+fn an_entry_the_plugin_broke_is_never_saved() {
+    let mut g = game();
+    let path = g.dir.join("installed.json");
+    let before = std::fs::read(&path).unwrap();
+    g.record.entries["620"]["files"] = json!(["dxgi.dll"]);
+    assert!(g.record.save().is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
 fn a_validator_sees_the_plugins_own_fields() {
     let g = game();
     let validate = |data: &Value| match data["620"].get("name") {
@@ -357,6 +367,48 @@ fn a_recorded_file_replaced_by_a_link_is_never_written_through_or_removed() {
     assert!(g.file("d3d12.dll").is_symlink() && outside.exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_game_folder_that_is_a_link_is_never_written_through() {
+    let mut g = game();
+    let outside = g.dir.join("outside");
+    std::fs::rename(g.dir.join("game"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, g.dir.join("game")).unwrap();
+    let e = g.record.place("620", "dxgi.dll", b"ours").unwrap_err();
+    assert_eq!(e.name(), crate::fs::UNSAFE_PATH);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    assert!(g.on_disk().files("620").is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_looked_at_or_removed_stays_recorded() {
+    use std::os::unix::fs::PermissionsExt;
+    if crate::fs::is_root() {
+        return; // root is never refused
+    }
+    let mut g = game();
+    g.record.place("620", "dxgi.dll", b"ours").unwrap();
+    let folder = g.dir.join("game");
+    let chmod = |bits| std::fs::set_permissions(&folder, PermissionsExt::from_mode(bits)).unwrap();
+    for bits in [0o400, 0o500] {
+        chmod(bits);
+        let result = g.record.take_back("620", "dxgi.dll");
+        chmod(0o700);
+        assert_eq!(
+            result.map_err(|e| e.errno()),
+            Err(Some(fault::EACCES)),
+            "{bits:o}"
+        );
+        assert_eq!(g.record.files("620"), ["dxgi.dll"], "{bits:o}");
+        assert_eq!(g.on_disk().files("620"), ["dxgi.dll"], "{bits:o}");
+    }
+    assert_eq!(
+        g.record.take_back("620", "dxgi.dll").unwrap(),
+        Taken::Removed
+    );
+}
+
 fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -413,6 +465,11 @@ fn a_failed_replace_at_any_step_leaves_a_file_the_record_still_takes_back() {
         );
         let there = std::fs::read(g.file("dxgi.dll")).unwrap();
         assert!(there == b"old" || there == b"new", "step {k}");
+        if there == b"old" {
+            // a file with the new content would be someone else's
+            let pending = g.on_disk().entries["620"].get("pending").cloned();
+            assert_eq!(pending, None, "step {k}");
+        }
         assert_eq!(
             g.record.take_back("620", "dxgi.dll").unwrap(),
             Taken::Removed,

@@ -249,6 +249,39 @@ fn a_newer_release_brings_its_notes_cut_at_a_whole_line() {
 }
 
 #[test]
+fn notes_of_exactly_the_limit_are_shown_and_a_longer_line_is_not() {
+    let home = TempDir::new();
+    let zip = zip_of(&files("1.2.0"));
+    let mut data = release("1.2.0", &zip);
+    let line = "ż".repeat(2000); // characters, not bytes
+    for (body, notes) in [
+        (line.clone(), Some(line.as_str())),
+        (format!("{line}ż"), None),
+        (format!("short\n{line}"), Some("short")),
+    ] {
+        data["body"] = json!(body);
+        github(&data, &zip);
+        let view = block_on(updates(&home.0).check(false));
+        assert_eq!(view.get("notes").and_then(Value::as_str), notes);
+    }
+}
+
+#[test]
+fn text_is_split_into_lines_as_python_does() {
+    for (text, lines) in [
+        ("", &[][..]),
+        ("a", &["a"]),
+        ("a\n", &["a"]),
+        ("a\n\nb", &["a", "", "b"]),
+        ("a\r\nb\rc\r", &["a", "b", "c"]),
+        ("\n\r", &["", ""]),
+        ("a\u{1c}b\u{2028}ż\u{85}", &["a", "b", "ż"]),
+    ] {
+        assert_eq!(splitlines(text), lines, "{text:?}");
+    }
+}
+
+#[test]
 fn release_and_asset_must_be_this_repositorys() {
     let home = TempDir::new();
     let zip = zip_of(&files("1.2.0"));
@@ -263,6 +296,8 @@ fn release_and_asset_must_be_this_repositorys() {
         ("size", json!(33 << 20)),
         ("size", json!("12")),
         ("digest", json!("sha1:abc")),
+        ("digest", json!("sha256:abc")),
+        ("digest", json!(format!("sha256:{}", "g".repeat(64)))),
     ] {
         let mut data = release("1.2.0", &zip);
         data["assets"][0][field] = value;
@@ -507,6 +542,25 @@ fn the_limits_hold_to_the_byte() {
 }
 
 #[test]
+fn every_entry_is_read_to_its_end_whatever_its_size() {
+    let home = TempDir::new();
+    let updates = updates(&home.0);
+    let mut large = files("1.2.0");
+    large[6].1.resize(300_000, 7); // read in several pieces, as every real backend
+    assert_eq!(updates.validate(&zip_of(&large), "1.2.0"), Ok(()));
+    // what the list of entries says of main.py: another CRC, a larger size, a smaller one
+    let good = zip_of(&files("1.2.0"));
+    let mut headers = (0..good.len()).filter(|at| good[*at..].starts_with(b"PK\x01\x02"));
+    let main = headers.nth(1).unwrap();
+    for (field, change) in [(16, 1), (24, 1), (24, 2)] {
+        let mut zip = good.clone();
+        zip[main + field] ^= change;
+        let result = updates.validate(&zip, "1.2.0");
+        assert!(result.is_err(), "field {field} ^ {change}");
+    }
+}
+
+#[test]
 fn required_files_and_manifests() {
     let home = TempDir::new();
     let updates = updates(&home.0);
@@ -658,6 +712,22 @@ fn a_downloads_folder_it_makes_is_the_users_alone() {
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     let file = folder.join("DeckyLS-1.2.0.zip");
     assert_eq!((mode(&file), mode(&folder)), (0o644, 0o700));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_replaced_zip_is_readable_whatever_the_old_ones_mode() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = TempDir::new();
+    let zip = zip_of(&files("1.2.0"));
+    github(&release("1.2.0", &zip), &zip);
+    std::fs::create_dir(home.join("Downloads")).unwrap();
+    let path = home.join("Downloads").join("DeckyLS-1.2.0.zip");
+    std::fs::write(&path, b"an older one").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(block_on(updates(&home.0).download("1.2.0"))["ok"], true);
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o644);
 }
 
 #[test]
@@ -1010,6 +1080,101 @@ fn after_close_nothing_new_is_saved() {
     let answer = block_on(updates.download("1.2.0"));
     assert_eq!(answer, json!({"ok": false, "error": CANCELLED}));
     assert!(!home.join("Downloads").join("DeckyLS-1.2.0.zip").exists());
+}
+
+#[test]
+fn after_close_a_check_asks_nobody_and_says_why() {
+    let home = TempDir::new();
+    let zip = zip_of(&files("1.2.0"));
+    github(&release("1.2.0", &zip), &zip);
+    let updates = updates(&home.0);
+    assert_eq!(block_on(updates.check(false))["ok"], true);
+    updates.close();
+    let view = block_on(updates.check(false));
+    assert_eq!(
+        (&view["ok"], &view["error"]),
+        (&json!(false), &json!(CANCELLED))
+    );
+    assert_eq!(requests().len(), 1, "only before close()");
+}
+
+/// A stop after the ZIP is checked and before its rename: the error, and what is left in Downloads.
+fn closed_before_the_rename(home: &Path) -> (Error, usize) {
+    let zip = zip_of(&files("1.2.0"));
+    let config = Config::new(REPO, "DeckyLS", "DeckyLS", "1.1.0", home);
+    let release = Release {
+        version: "1.2.0".into(),
+        name: "DeckyLS-1.2.0.zip".into(),
+        url: String::new(),
+        size: zip.len(),
+        sha256: fs::hex(&sha2::Sha256::digest(&zip)),
+    };
+    let closed = Arc::new(AtomicBool::new(false));
+    let place = Place::find(&config, &closed, &release).unwrap();
+    closed.store(true, Ordering::SeqCst);
+    let saved = place.save(&release.name, &zip, &closed, &Arc::default());
+    let left = std::fs::read_dir(home.join("Downloads")).unwrap().count();
+    (saved.unwrap_err(), left)
+}
+
+#[test]
+fn a_zip_not_yet_in_place_at_close_is_not_saved() {
+    let home = TempDir::new();
+    let (e, left) = closed_before_the_rename(&home.0);
+    assert_eq!((e.message(), left), (CANCELLED, 0));
+}
+
+#[test]
+fn an_answer_is_kept_60_s_an_error_20_s_and_a_click_asks_after_2() {
+    let home = TempDir::new();
+    let zip = zip_of(&files("1.2.0"));
+    for (good, age, click, asks) in [
+        (true, 40, false, false),
+        (true, 61, false, true),
+        (true, 3, true, true),
+        (false, 10, false, false),
+        (false, 21, false, true),
+        (false, 3, true, true),
+    ] {
+        github(&release("1.2.0", &zip), &zip);
+        if !good {
+            FAKE.with(|f| f.borrow_mut().0.insert(API.into(), Ok(b"{}".to_vec())));
+        }
+        let updates = updates(&home.0);
+        assert_eq!(block_on(updates.check(false))["ok"], good);
+        let then = Instant::now().checked_sub(Duration::from_secs(age));
+        updates.cache.try_lock().unwrap()[Channel::Stable as usize].at = Some(then.unwrap());
+        block_on(updates.check(click));
+        let asked = requests().len() == 2;
+        assert_eq!(asked, asks, "good: {good}, {age} s old, click: {click}");
+    }
+}
+
+#[test]
+fn a_failure_is_logged_as_a_warning_and_the_rest_as_information() {
+    use dk_plugin::Level;
+    let home = TempDir::new();
+    let zip = zip_of(&files("1.2.0"));
+    github(&release("1.2.0", &zip), &zip);
+    let levels = Rc::new(std::cell::RefCell::new(vec![]));
+    let logged = levels.clone();
+    let config = Config::new(REPO, "DeckyLS", "DeckyLS", "1.1.0", &home.0);
+    let updates = Updates::new(config).log_to(move |level, _| logged.borrow_mut().push(level));
+    block_on(updates.download("1.2.0")); // checks first
+    assert_eq!(levels.take(), [Level::Info, Level::Info]);
+    block_on(updates.download("1.1.5"));
+    assert_eq!(levels.take().last(), Some(&Level::Warning));
+}
+
+#[test]
+fn an_event_says_how_many_milliseconds_it_took() {
+    let took = Rc::new(Cell::new(0.0));
+    let heard = took.clone();
+    let updates = updates(Path::new(""))
+        .on_event(move |_, fields| heard.set(fields["duration_ms"].as_f64().unwrap()));
+    let started = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
+    updates.event("check", started, json!({}));
+    assert!((5000.0..35000.0).contains(&took.get()), "{}", took.get());
 }
 
 #[test]
@@ -1400,7 +1565,7 @@ proptest! {
 
 #[cfg(unix)]
 mod root {
-    use std::os::unix::fs::{MetadataExt, symlink};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
     use super::*;
 
@@ -1495,6 +1660,50 @@ mod root {
     /// Needs root: `--ignored owners` as root (build/check-rust.sh).
     #[test]
     #[ignore]
+    fn owners_as_root_only_the_users_own_whole_zip_counts_as_saved() {
+        let home = TempDir::new();
+        let elsewhere = TempDir::new();
+        let zip = zip_of(&files("1.2.0"));
+        github(&release("1.2.0", &zip), &zip);
+        chown(&home.0, user());
+        std::fs::create_dir(home.join("Downloads")).unwrap();
+        chown(&home.join("Downloads"), user());
+        let path = home.join("Downloads").join("DeckyLS-1.2.0.zip");
+        // a link to the very same ZIP
+        std::fs::write(elsewhere.join("same.zip"), &zip).unwrap();
+        symlink(elsewhere.join("same.zip"), &path).unwrap();
+        let answer = block_on(updates(&home.0).download("1.2.0"));
+        assert_eq!(answer["ok"], false, "{answer}");
+        std::fs::remove_file(&path).unwrap();
+        // a pipe is refused, not waited for
+        nix::unistd::mkfifo(&path, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let answer = block_on(updates(&home.0).download("1.2.0"));
+        assert_eq!(answer["ok"], false, "{answer}");
+        std::fs::remove_file(&path).unwrap();
+        // root's private file that only begins with the ZIP: replaced by one the user can read
+        std::fs::write(&path, [&zip[..], b"more"].concat()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let answer = block_on(updates(&home.0).download("1.2.0"));
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert_eq!(std::fs::read(&path).unwrap(), zip);
+        let meta = std::fs::metadata(&path).unwrap();
+        let found = (meta.uid(), meta.gid(), meta.mode() & 0o777);
+        assert_eq!(found, (user(), user(), 0o644));
+    }
+
+    /// Needs root: `--ignored owners` as root (build/check-rust.sh).
+    #[test]
+    #[ignore]
+    fn owners_as_root_a_zip_not_yet_in_place_at_close_is_not_saved() {
+        let home = TempDir::new();
+        chown(&home.0, user());
+        let (e, left) = closed_before_the_rename(&home.0);
+        assert_eq!((e.message(), left), (CANCELLED, 0));
+    }
+
+    /// Needs root: `--ignored owners` as root (build/check-rust.sh).
+    #[test]
+    #[ignore]
     fn owners_as_root_the_users_own_choice_of_downloads_counts_and_nobody_elses() {
         let choice = "XDG_DOWNLOAD_DIR=\"$HOME/Pobrane\"\n";
         let padded = format!("{choice}{}", "#".repeat(8193 - choice.len()));
@@ -1504,12 +1713,17 @@ mod root {
             ("root's folder", choice, "Downloads"),
             ("a link", choice, "Downloads"),
             ("too large", &padded, "Downloads"),
+            ("a pipe", choice, "Downloads"), // not waited for
         ] {
             let home = TempDir::new();
             chown(&home.0, user());
             let (config, file) = (home.join(".config"), home.join(".config/user-dirs.dirs"));
             std::fs::create_dir(&config).unwrap();
-            std::fs::write(&file, text).unwrap();
+            if case == "a pipe" {
+                nix::unistd::mkfifo(&file, nix::sys::stat::Mode::S_IRWXU).unwrap();
+            } else {
+                std::fs::write(&file, text).unwrap();
+            }
             if case != "root's folder" {
                 chown(&config, user());
             }
