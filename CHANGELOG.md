@@ -16,6 +16,8 @@
   had before, so code that compares them with a text still works.
 - **Backend:** `dk::Error::other`, an error with only a text, `dk::panicked`, the error of a task that panicked, and
   `dk::rpc::UNEXPECTED`.
+- **Checks:** between releases a plugin may use the branch `next` of this repository, when Cargo, npm and the workflows all
+  do; the checks of a plugin's tag refuse it.
 
 ### 🔧 Changed
 - **Backend:** the panel shows `Unexpected error. Details are in the Decky log.` without the name of a Python exception in

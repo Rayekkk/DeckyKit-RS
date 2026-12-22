@@ -3,6 +3,11 @@
 DeckyKit-RS holds what my Decky Loader plugins with a Rust backend share. A plugin pins one tag of this repository
 in Cargo, npm and its workflows; `build/check-copies.mjs` checks that the three agree.
 
+Between releases a plugin may use the branch `next`, also in all three: `branch = "next"` instead of the tag in Cargo (the
+`version` stays), `#next` in npm, `@next` in the workflows. After new commits on `next`, `npm update @rayek/deckykit` and
+`cargo update -p deckykit` move both lock files to the same one. A release needs a tag: the checks of a plugin's tag refuse
+the branch.
+
 ## Using DeckyKit-RS
 
 ### A new plugin
@@ -175,7 +180,7 @@ Decky's SIGKILL. When Decky itself crashed or was killed, the shim stops the plu
 | `build/package.mjs` | Builds the reproducible ZIP with npm and Rust licences, and reads it back |
 | `build/build-backend.sh` | Builds the backend for every processor `plugin.json` lists |
 | `build/check-rust.sh` | fmt, clippy, tests (also the root-only ones), aarch64 build, cargo deny |
-| `build/check-copies.mjs` | The checked copies and the one-tag rule |
+| `build/check-copies.mjs` | The checked copies and the one-tag rule (or `next` everywhere) |
 
 The panel code ships compiled (`frontend/dist`, `.js` and `.d.ts`), because a plugin's TypeScript does not compile
 sources inside `node_modules` and CI installs with `--ignore-scripts`.

@@ -8,6 +8,7 @@
 // - the plugin pins one DeckyKit-RS tag everywhere, the tag of this package: package.json, backend/Cargo.toml
 //   (deckykit only: dk-plugin comes through dk::plugin, so there is never a second copy of it), every reusable
 //   workflow in .github/workflows, and package-lock.json and backend/Cargo.lock resolve it to the same commit.
+//   Between releases a plugin may use the branch `next` instead, also everywhere; a build of a plugin's tag refuses it.
 // Ends with "copies OK" or one "FAIL: ..." line per problem and exit code 1.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -29,7 +30,7 @@ export const COPIES = {
 
 const text = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
-export function problems(plugin, kit) {
+export function problems(plugin, kit, release = process.env.GITHUB_REF_TYPE === "tag") {
   const out = [];
   const version = JSON.parse(text(join(kit, "package.json"))).version;
   const tag = `v${version}`;
@@ -44,7 +45,9 @@ export function problems(plugin, kit) {
 
   const pkg = JSON.parse(text(join(plugin, "package.json")));
   const npmSpec = { ...pkg.dependencies, ...pkg.devDependencies }["@rayek/deckykit"];
-  if (npmSpec !== `github:${REPO}#${tag}`) out.push(`package.json: @rayek/deckykit is ${npmSpec}, not github:${REPO}#${tag}`);
+  const ref = !release && npmSpec === `github:${REPO}#next` ? "next" : tag;
+  const kind = ref === tag ? "tag" : "branch";
+  if (npmSpec !== `github:${REPO}#${ref}`) out.push(`package.json: @rayek/deckykit is ${npmSpec}, not github:${REPO}#${ref}`);
   let npmCommit = null;
   if (existsSync(join(plugin, "package-lock.json"))) {
     const resolved = JSON.parse(text(join(plugin, "package-lock.json"))).packages?.["node_modules/@rayek/deckykit"]?.resolved;
@@ -56,12 +59,12 @@ export function problems(plugin, kit) {
   if (!cargo) out.push("backend/Cargo.toml is missing");
   const dep = /^deckykit\s*=\s*\{([^}\n]*)\}/m.exec(cargo)?.[1] ?? "";
   const field = name => new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`).exec(dep)?.[1];
-  if (cargo && (field("git") !== `https://github.com/${REPO}` || field("tag") !== tag || field("version") !== `=${version}`))
-    out.push(`backend/Cargo.toml: deckykit must be { git = "https://github.com/${REPO}", tag = "${tag}", version = "=${version}" }`);
+  if (cargo && (field("git") !== `https://github.com/${REPO}` || field(kind) !== ref || field("version") !== `=${version}`))
+    out.push(`backend/Cargo.toml: deckykit must be { git = "https://github.com/${REPO}", ${kind} = "${ref}", version = "=${version}" }`);
   if (/^dk-plugin\s*=/m.test(cargo)) out.push("backend/Cargo.toml: depend on deckykit only and use dk::plugin, not dk-plugin");
   if (existsSync(join(plugin, "backend/Cargo.lock"))) {
     const source = /\[\[package\]\]\nname = "deckykit"\nversion = "[^"]*"\nsource = "([^"]*)"/.exec(text(join(plugin, "backend/Cargo.lock")))?.[1] ?? "";
-    const cargoCommit = /^git\+https:\/\/github\.com\/Rayekkk\/DeckyKit-RS\?tag=v[^#]*#([0-9a-f]{40})$/.exec(source)?.[1];
+    const cargoCommit = /^git\+https:\/\/github\.com\/Rayekkk\/DeckyKit-RS\?(?:tag=v[^#]*|branch=next)#([0-9a-f]{40})$/.exec(source)?.[1];
     if (!cargoCommit) out.push("backend/Cargo.lock does not pin deckykit to a DeckyKit-RS commit (cargo update -p deckykit)");
     else if (npmCommit && cargoCommit !== npmCommit)
       out.push(`backend/Cargo.lock has DeckyKit-RS ${cargoCommit.slice(0, 7)}, package-lock.json ${npmCommit.slice(0, 7)}`);
@@ -70,7 +73,7 @@ export function problems(plugin, kit) {
   const workflows = join(plugin, ".github/workflows");
   for (const name of existsSync(workflows) ? readdirSync(workflows).filter(n => /\.ya?ml$/.test(n)) : [])
     for (const m of text(join(workflows, name)).matchAll(/uses:\s*Rayekkk\/DeckyKit-RS\/[^@\s]+@(\S+)/gi))
-      if (m[1] !== tag) out.push(`.github/workflows/${name}: DeckyKit-RS@${m[1]}, not @${tag}`);
+      if (m[1] !== ref) out.push(`.github/workflows/${name}: DeckyKit-RS@${m[1]}, not @${ref}`);
   return out;
 }
 

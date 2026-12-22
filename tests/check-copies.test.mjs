@@ -32,7 +32,7 @@ function plugin() {
 test("a plugin that follows the rules passes, CRLF copies too", () => {
   const p = plugin();
   p.write("main.py", readFileSync(join(kit, "shim/main.py"), "utf8").replace(/\n/g, "\r\n"));
-  assert.deepEqual(problems(p.root, kit), []);
+  assert.deepEqual(problems(p.root, kit, false), []);
   rmSync(p.root, { recursive: true });
 });
 
@@ -45,11 +45,27 @@ test("every broken rule is reported", () => {
   p.write("backend/Cargo.toml", `[dependencies]\ndeckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", branch = "main" }\ndk-plugin = "0.1"\n`);
   p.write("backend/Cargo.lock", `[[package]]\nname = "deckykit"\nversion = "${version}"\nsource = "git+https://github.com/Rayekkk/DeckyKit-RS?tag=v${version}#${"b".repeat(40)}"\n`);
   p.write(".github/workflows/release.yml", "    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.0.9\n");
-  const found = problems(p.root, kit).join("\n");
+  const found = problems(p.root, kit, false).join("\n");
   for (const part of ["main.py differs", "tests/_harness.py is missing", "@rayek/deckykit is github:Rayekkk/DeckyKit-RS#main",
     "deckykit must be", "not dk-plugin", "Cargo.lock has DeckyKit-RS bbbbbbb, package-lock.json aaaaaaa",
     "release.yml: DeckyKit-RS@v0.0.9"])
     assert.ok(found.includes(part), `${part} not in:\n${found}`);
   assert.ok(!found.includes("frontend_harness"));
+  rmSync(p.root, { recursive: true });
+});
+
+test("the branch next passes when it is used everywhere, but not in a release", () => {
+  const p = plugin();
+  p.write("package.json", JSON.stringify({ devDependencies: { "@rayek/deckykit": "github:Rayekkk/DeckyKit-RS#next" } }));
+  const mixed = problems(p.root, kit, false).join("\n");
+  assert.ok(mixed.includes(`branch = "next", version = "=${version}"`), mixed);
+  assert.ok(mixed.includes(`DeckyKit-RS@v${version}, not @next`), mixed);
+  p.write("backend/Cargo.toml", `[dependencies]\ndeckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", branch = "next", version = "=${version}" }\n`);
+  p.write("backend/Cargo.lock", `[[package]]\nname = "deckykit"\nversion = "${version}"\nsource = "git+https://github.com/Rayekkk/DeckyKit-RS?branch=next#${sha}"\n`);
+  p.write(".github/workflows/checks.yml", "    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@next\n");
+  assert.deepEqual(problems(p.root, kit, false), []);
+  const release = problems(p.root, kit, true).join("\n");
+  for (const part of ["@rayek/deckykit is github:Rayekkk/DeckyKit-RS#next", `tag = "v${version}"`, "DeckyKit-RS@next, not @v"])
+    assert.ok(release.includes(part), `${part} not in:\n${release}`);
   rmSync(p.root, { recursive: true });
 });

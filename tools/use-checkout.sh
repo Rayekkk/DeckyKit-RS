@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 #
-# Makes a plugin use a checkout of DeckyKit-RS instead of the tag it pins, to try the plugin on a version that is not
-# tagged yet (.github/workflows/plugins.yml). Run in the plugin, after npm ci:
+# Makes a plugin use a checkout of DeckyKit-RS instead of the tag (or the branch next) it pins, to try the plugin on
+# a version that is not tagged yet (.github/workflows/plugins.yml). Run in the plugin, after npm ci:
 #   use-checkout.sh <DeckyKit-RS checkout>
 # Changes the plugin's copies of DeckyKit-RS files, backend/Cargo.toml, backend/Cargo.lock and node_modules: only
 # for a checkout that is thrown away.
@@ -30,10 +30,10 @@ for (const [source, [target, required]] of Object.entries(COPIES))
 ' "$package"
 
 # the dependency itself, not [patch]: a plugin asks for the exact version of its tag
-sed -i -E "s#^(deckykit = \{) git = \"https://github.com/Rayekkk/DeckyKit-RS\", tag = \"[^\"]+\", version = \"[^\"]+\"#\1 path = \"$kit/crates/dk\"#" \
+sed -i -E "s#^(deckykit = \{) git = \"https://github.com/Rayekkk/DeckyKit-RS\", (tag|branch) = \"[^\"]+\", version = \"[^\"]+\"#\1 path = \"$kit/crates/dk\"#" \
     backend/Cargo.toml
-if grep -q 'Rayekkk/DeckyKit-RS", tag' backend/Cargo.toml; then
-    echo "backend/Cargo.toml still asks for a tag: its deckykit line has another form" >&2
+if grep -q 'Rayekkk/DeckyKit-RS"' backend/Cargo.toml; then
+    echo "backend/Cargo.toml still asks for GitHub: its deckykit line has another form" >&2
     exit 1
 fi
 cargo update --manifest-path backend/Cargo.toml --workspace # the lock follows; the other crates stay as they are
