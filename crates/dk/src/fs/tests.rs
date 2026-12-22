@@ -527,11 +527,148 @@ fn a_secret_is_never_left_in_copies() {
     assert!(names(&dir).is_empty(), "{:?}", names(&dir));
 }
 
+#[test]
+fn a_store_may_weigh_a_mebibyte_and_not_a_byte_more() {
+    let dir = TempDir::new();
+    let path = dir.join("settings.json");
+    let text = |len: usize| json!({"v": "x".repeat(len)});
+    write_json(&path, &text(0), &Json::default()).unwrap();
+    let room = 1_048_576 - read(&path).len();
+    assert!(write_json(&path, &text(room), &Json::default()).unwrap());
+    assert_eq!(read(&path).len(), 1_048_576);
+    let e = write_json(&path, &text(room + 1), &Json::default()).unwrap_err();
+    assert_eq!(e.name(), crate::INVALID);
+    let loaded = load_json(&path, Value::Null, &Json::default()).unwrap();
+    assert_eq!((loaded.value, loaded.status), (text(room), Status::Ok));
+}
+
+#[test]
+fn a_store_over_the_limit_is_damaged_and_so_is_its_copy() {
+    let dir = TempDir::new();
+    let path = dir.join("settings.json");
+    let options = Json {
+        limit: 64,
+        ..Default::default()
+    };
+    write_json(&path, &json!({"v": 1}), &options).unwrap();
+    write(&path, &[b' '; 65]);
+    let loaded = load_json(&path, Value::Null, &options).unwrap();
+    assert_eq!(
+        (loaded.value, loaded.status),
+        (json!({"v": 1}), Status::Recovered)
+    );
+    assert!(loaded.detail.contains("is larger than 64 bytes"));
+    std::fs::remove_file(&path).unwrap();
+    write(&with_suffix(&path, LAST_GOOD), &[b' '; 65]);
+    let loaded = load_json(&path, json!({"d": 1}), &options).unwrap();
+    assert_eq!(
+        (loaded.value, loaded.status, loaded.detail.as_str()),
+        (
+            json!({"d": 1}),
+            Status::Lost,
+            "the file was missing; last-good copy: settings.json.last-good is larger than 64 bytes"
+        )
+    );
+}
+
+#[test]
+fn a_file_or_folder_that_is_not_there_is_enoent() {
+    let dir = TempDir::new();
+    for path in [dir.join("f"), dir.join("folder").join("f")] {
+        for no_links in [Some(true), Some(false)] {
+            let e = read_bytes(&path, 4, no_links).unwrap_err();
+            assert_eq!(e.errno(), Some(crate::ENOENT), "{path:?} {no_links:?}");
+        }
+        let e = sha256_file(&path).unwrap_err();
+        assert_eq!(e.errno(), Some(crate::ENOENT), "{path:?}");
+    }
+}
+
+#[test]
+fn a_path_without_a_usable_file_name_is_refused() {
+    let dir = TempDir::new();
+    for path in [PathBuf::from("/"), dir.join("a\0b")] {
+        let e = write_atomic(&path, Content::Bytes(b"x"), &plain()).unwrap_err();
+        assert_eq!(e.name(), crate::INVALID, "{path:?}");
+        let e = read_bytes(&path, 4, None).unwrap_err();
+        assert_eq!(e.name(), crate::INVALID, "{path:?}");
+    }
+}
+
+#[test]
+fn a_token_has_two_hex_digits_a_byte_and_does_not_repeat() {
+    for bytes in [0, 3, 6, 8, 32] {
+        let text = token(bytes);
+        assert_eq!(text.len(), bytes * 2);
+        assert!(text.bytes().all(|b| b.is_ascii_hexdigit()), "{text}");
+    }
+    assert_ne!(token(6), token(6));
+}
+
+#[test]
+fn a_status_has_the_text_python_gave_it() {
+    let texts = [Status::Ok, Status::Missing, Status::Recovered, Status::Lost].map(|s| s.as_str());
+    assert_eq!(texts, ["ok", "missing", "recovered", "lost"]);
+}
+
+#[test]
+fn removing_a_secret_leaves_the_files_of_others() {
+    let dir = TempDir::new();
+    let path = dir.join("account.json");
+    let others = [
+        ".account.json.notes",
+        "account.json.bak",
+        "other.json.corrupt-old",
+        "other.tmp",
+    ];
+    for name in others {
+        write(&dir.join(name), b"x");
+    }
+    write(&path, b"{}");
+    write(&dir.join("account.json.corrupt-old"), b"t");
+    remove_json(&path, true).unwrap();
+    assert_eq!(names(&dir), others);
+    remove_json(&dir.join("folder").join("account.json"), true).unwrap(); // no folder: nothing to remove
+}
+
+#[test]
+fn a_store_that_cannot_be_removed_whole_is_an_error() {
+    let dir = TempDir::new();
+    let path = dir.join("account.json");
+    std::fs::create_dir(&path).unwrap();
+    assert!(remove_json(&path, false).is_err());
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::create_dir(dir.join("account.json.corrupt-old")).unwrap();
+    assert!(remove_json(&path, true).is_err());
+}
+
 #[cfg(unix)]
 mod posix {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
+
+    fn chmod(path: &Path, bits: u32) {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(bits)).unwrap();
+    }
+
+    fn secret() -> Json<'static> {
+        Json {
+            secret: true,
+            ..Default::default()
+        }
+    }
+
+    fn links(no_links: bool) -> Json<'static> {
+        Json {
+            no_links: Some(no_links),
+            ..Default::default()
+        }
+    }
+
+    const EACCES: Option<i32> = Some(nix::errno::Errno::EACCES as i32);
+    const ELOOP: Option<i32> = Some(nix::errno::Errno::ELOOP as i32);
+    const ENOTDIR: Option<i32> = Some(nix::errno::Errno::ENOTDIR as i32);
 
     #[test]
     fn a_replaced_file_keeps_its_mode_and_a_new_one_gets_0644() {
@@ -770,6 +907,273 @@ mod posix {
         };
         load_json(&folder.join("account.json"), Value::Null, &secret).unwrap();
         assert_eq!(mode(&folder), 0o700);
+    }
+
+    #[test]
+    fn without_no_links_only_root_refuses_a_symlink() {
+        let dir = TempDir::new();
+        write(&dir.join("target"), b"old");
+        symlink("target", dir.join("link")).unwrap();
+        let result = write_atomic(&dir.join("link"), Content::Bytes(b"new"), &plain());
+        if nix::unistd::geteuid().is_root() {
+            assert_eq!(result.unwrap_err().name(), UNSAFE_PATH);
+        } else {
+            result.unwrap();
+            assert_eq!(read(&dir.join("target")), b"new");
+        }
+    }
+
+    #[test]
+    fn realpath_follows_40_links_and_keeps_the_rest_as_named() {
+        let dir = TempDir::new();
+        for n in 0..41 {
+            symlink(format!("{}", n + 1), dir.join(&n.to_string())).unwrap();
+        }
+        assert_eq!(realpath(&dir.join("1")), dir.join("41"));
+        assert_eq!(realpath(&dir.join("0")), dir.join("40"), "itself a link");
+    }
+
+    #[test]
+    fn a_hash_of_a_symlink_loop_names_the_link() {
+        let dir = TempDir::new();
+        symlink("loop", dir.join("loop")).unwrap();
+        let e = sha256_file(&dir.join("loop")).unwrap_err();
+        assert_eq!(
+            (e.name(), e.message()),
+            (UNSAFE_PATH, "loop is a symbolic link")
+        );
+    }
+
+    #[test]
+    fn a_refused_access_is_reported_as_it_is() {
+        if nix::unistd::geteuid().is_root() {
+            return; // root is never refused
+        }
+        let dir = TempDir::new();
+        let folder = dir.join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let (closed, open) = (folder.join("closed"), folder.join("open"));
+        write(&closed, b"x");
+        chmod(&closed, 0);
+        write(&open, b"x");
+        write(&folder.join(".f.4000000000.aaaaaaaaaaaa.tmp"), b"x");
+        let mut errors = vec![];
+        for no_links in [Some(true), Some(false)] {
+            errors.push(("read a file", read_bytes(&closed, 4, no_links).err()));
+        }
+        chmod(&folder, 0o300); // its files can be reached, not listed
+        for no_links in [Some(true), Some(false)] {
+            let options = WriteOptions {
+                no_links,
+                ..plain()
+            };
+            let result = write_atomic(&open, Content::Bytes(b"y"), &options);
+            errors.push(("write", result.err()));
+        }
+        errors.push(("read", read_bytes(&open, 4, Some(true)).err()));
+        // copies of the secret may be left in it
+        errors.push(("remove", remove_json(&folder.join("s"), true).err()));
+        for bits in [0o400, 0o500] {
+            chmod(&folder, bits); // listed, but its files cannot be looked at or removed
+            errors.push(("sweep", sweep_temp(&folder).err()));
+        }
+        chmod(&folder, 0o700);
+        for (what, e) in errors {
+            assert_eq!(e.as_ref().and_then(Error::errno), EACCES, "{what}: {e:?}");
+        }
+        assert_eq!(read(&open), b"x");
+    }
+
+    #[test]
+    fn a_failed_write_gives_its_own_error_when_its_temp_file_cannot_go() {
+        let dir = TempDir::new();
+        let folder = dir.join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        let mut cancel = |_: &mut File| {
+            chmod(&folder, 0o500);
+            Err(Error::new("ValueError", "cancelled"))
+        };
+        let result = write_atomic(&folder.join("f"), Content::Writer(&mut cancel), &plain());
+        chmod(&folder, 0o700);
+        assert_eq!(result.unwrap_err().message(), "cancelled");
+    }
+
+    #[test]
+    fn a_program_started_while_writing_does_not_inherit_the_temp_file() {
+        use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+        let dir = TempDir::new();
+        let mut flags = 0;
+        let mut look = |f: &mut File| {
+            flags = fcntl(&*f, FcntlArg::F_GETFD).unwrap();
+            Ok(())
+        };
+        write_atomic(&dir.join("f"), Content::Writer(&mut look), &plain()).unwrap();
+        assert!(FdFlag::from_bits_truncate(flags).contains(FdFlag::FD_CLOEXEC));
+    }
+
+    #[test]
+    fn harden_changes_regular_files_only_and_never_waits_or_follows_a_refused_link() {
+        let dir = TempDir::new();
+        let (file, link, fifo) = (dir.join("file"), dir.join("link"), dir.join("fifo"));
+        write(&file, b"x");
+        chmod(&file, 0o644);
+        symlink(&file, &link).unwrap();
+        nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        assert_eq!(
+            unix::harden(&link, 0o600, Some(true)).unwrap_err().errno(),
+            ELOOP
+        );
+        assert_eq!(mode(&file), 0o644);
+        unix::harden(&fifo, 0o600, Some(true)).unwrap();
+        assert_eq!(mode(&fifo), 0o700);
+        unix::harden(&link, 0o600, Some(false)).unwrap();
+        assert_eq!(mode(&file), 0o600);
+    }
+
+    #[test]
+    fn a_folder_in_place_of_a_store_or_its_copy_is_an_error() {
+        let dir = TempDir::new();
+        let path = dir.join("settings.json");
+        write_json(&path, &json!({"v": 1}), &Json::default()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let e = load_json(&path, Value::Null, &Json::default()).unwrap_err();
+        assert_eq!(e.message(), "settings.json is not a regular file");
+        std::fs::remove_file(with_suffix(&path, LAST_GOOD)).unwrap();
+        std::fs::rename(&path, with_suffix(&path, LAST_GOOD)).unwrap();
+        let e = load_json(&path, Value::Null, &Json::default()).unwrap_err();
+        assert_eq!(e.message(), "settings.json.last-good is not a regular file");
+    }
+
+    #[test]
+    fn a_folder_that_is_a_file_is_not_called_a_symlink() {
+        let dir = TempDir::new();
+        write(&dir.join("file"), b"x");
+        let path = dir.join("file").join("f");
+        for e in [
+            read_bytes(&path, 4, Some(true)).unwrap_err(),
+            load_json(&path, Value::Null, &secret()).unwrap_err(),
+            copy_present(&path, None).unwrap_err(),
+        ] {
+            assert_eq!(e.errno(), ENOTDIR, "{e}");
+        }
+        let e = write_json(&path, &json!({}), &secret()).unwrap_err();
+        assert_eq!(e.message(), "file is not a folder");
+    }
+
+    #[test]
+    fn a_copy_that_is_a_link_is_written_through_for_a_user_only() {
+        let dir = TempDir::new();
+        let path = dir.join("settings.json");
+        let copy = with_suffix(&path, LAST_GOOD);
+        symlink("target", &copy).unwrap(); // to nothing yet
+        let e = write_json(&path, &json!({"v": 1}), &links(true)).unwrap_err();
+        assert_eq!(e.message(), "settings.json.last-good is a symbolic link");
+        assert!(!path.exists(), "refused before any write");
+        assert!(write_json(&path, &json!({"v": 1}), &links(false)).unwrap());
+        assert!(copy.is_symlink(), "the link stays");
+        assert_eq!(read(&dir.join("target")), read(&path));
+        std::fs::remove_file(&copy).unwrap();
+        symlink("settings.json.last-good", &copy).unwrap(); // to itself
+        let e = write_json(&path, &json!({"v": 2}), &links(false)).unwrap_err();
+        assert_eq!(e.errno(), ELOOP);
+        assert_eq!(
+            read(&path),
+            b"{\n \"v\": 1\n}\n",
+            "refused before any write"
+        );
+    }
+
+    #[test]
+    fn copies_a_read_makes_are_as_private_as_the_store() {
+        let dir = TempDir::new();
+        let path = dir.join("settings.json");
+        write(&path, b"{\"v\": 1}");
+        chmod(&path, 0o600);
+        load_json(&path, Value::Null, &Json::default()).unwrap();
+        assert_eq!(mode(&with_suffix(&path, LAST_GOOD)), 0o600);
+        write(&path, b"{\"v\": ");
+        chmod(&path, 0o644);
+        let kept = load_json(&path, Value::Null, &Json::default())
+            .unwrap()
+            .kept;
+        assert_eq!(mode(&dir.join(&kept)), 0o600, "damaged bytes too");
+    }
+
+    #[test]
+    fn a_secret_that_is_there_already_is_made_private() {
+        let dir = TempDir::new();
+        let folder = dir.join("data");
+        let path = folder.join("account.json");
+        let files = [path.clone(), with_suffix(&path, LAST_GOOD)];
+        write_json(&path, &json!({"token": "a"}), &secret()).unwrap();
+        let expose = || {
+            files.iter().for_each(|f| chmod(f, 0o644));
+            chmod(&folder, 0o755);
+        };
+        let modes = || (mode(&folder), mode(&files[0]), mode(&files[1]));
+        expose();
+        load_json(&path, Value::Null, &secret()).unwrap();
+        assert_eq!(modes(), (0o700, 0o600, 0o600), "by a read");
+        expose();
+        write_json(&path, &json!({"token": "b"}), &secret()).unwrap();
+        assert_eq!(modes(), (0o700, 0o600, 0o600), "by a write");
+    }
+
+    #[test]
+    fn a_secret_is_never_read_or_written_through_a_link() {
+        let dir = TempDir::new();
+        let real = dir.join("real");
+        std::fs::create_dir(&real).unwrap();
+        chmod(&real, 0o755);
+        write(&real.join("account.json"), b"{}");
+        symlink("real", dir.join("folder")).unwrap();
+        let path = dir.join("folder").join("account.json");
+        for e in [
+            load_json(&path, Value::Null, &secret()).unwrap_err(),
+            write_json(&path, &json!({"token": "a"}), &secret()).unwrap_err(),
+        ] {
+            assert_eq!(e.message(), "folder is a symbolic link");
+        }
+        assert_eq!(
+            mode(&real),
+            0o755,
+            "the folder behind the link stays as it was"
+        );
+        symlink("real/account.json", dir.join("account.json")).unwrap();
+        let path = dir.join("account.json");
+        for e in [
+            load_json(&path, Value::Null, &secret()).unwrap_err(),
+            write_json(&path, &json!({"token": "a"}), &secret()).unwrap_err(),
+        ] {
+            assert_eq!(e.name(), UNSAFE_PATH);
+        }
+        assert_eq!(read(&real.join("account.json")), b"{}");
+    }
+
+    #[test]
+    fn a_name_for_an_opened_folder_is_one_file_name() {
+        use std::os::fd::AsFd;
+        let dir = TempDir::new();
+        let fd = File::open(&dir.0).unwrap();
+        for leaf in ["", ".", "..", "a/b", "a\0b"] {
+            let e = write_atomic_in(fd.as_fd(), leaf, Content::Bytes(b"x"), &plain()).unwrap_err();
+            assert_eq!(e.name(), crate::INVALID, "{leaf:?}");
+        }
+        assert!(names(&dir).is_empty());
+    }
+
+    #[test]
+    fn open_directory_makes_nothing_unasked_and_refuses_a_link_on_the_way() {
+        let dir = TempDir::new();
+        let start = || Some(File::open(&dir.0).unwrap().into());
+        let e = open_directory(&["a"], start(), None, None).unwrap_err();
+        assert_eq!(e.errno(), Some(crate::ENOENT));
+        assert!(names(&dir).is_empty());
+        std::fs::create_dir_all(dir.join("real").join("sub")).unwrap();
+        symlink("real", dir.join("link")).unwrap();
+        let e = open_directory(&["link", "sub"], start(), None, None).unwrap_err();
+        assert_eq!(e.errno(), ENOTDIR);
     }
 
     /// Needs root: `--ignored owners` as root (build/check-rust.sh).
@@ -1026,6 +1430,92 @@ mod faults {
 
     #[cfg(unix)]
     #[test]
+    fn strict_sync_makes_a_failed_folder_sync_a_failed_write() {
+        let dir = TempDir::new();
+        let path = dir.join("f");
+        let steps = steps_of_a_write(&path);
+        let options = WriteOptions {
+            strict_sync: true,
+            ..plain()
+        };
+        fault::fail_at_step(steps.len() - 1, fault::EIO);
+        let result = write_atomic(&path, Content::Bytes(b"strict"), &options);
+        fault::clear();
+        assert_eq!(steps.last(), Some(&Step::SyncFolder));
+        assert_eq!(result.unwrap_err().errno(), Some(fault::EIO));
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_written_does_not_undo_the_store() {
+        let dir = TempDir::new();
+        let path = dir.join("s.json");
+        let options = Json::default();
+        fault::record();
+        write_json(&path, &json!({"v": 0}), &options).unwrap();
+        let copy = fault::steps().len() / 2; // the first step of the copy's write
+        fault::fail_at_step(copy, fault::EIO);
+        let result = write_json(&path, &json!({"v": 1}), &options);
+        fault::clear();
+        assert!(!result.unwrap(), "says the copy is not fresh");
+        assert_eq!(
+            read_json(&path, Value::Null, &options).unwrap(),
+            json!({"v": 1})
+        );
+        fault::kill_at_step(copy);
+        let result = write_json(&path, &json!({"v": 2}), &options);
+        fault::clear();
+        assert_eq!(result.unwrap_err().name(), fault::KILLED);
+        assert_eq!(
+            read_json(&path, Value::Null, &options).unwrap(),
+            json!({"v": 2})
+        );
+    }
+
+    #[test]
+    fn a_full_disk_at_the_recovery_is_an_error_without_a_good_copy() {
+        let dir = TempDir::new();
+        let path = dir.join("settings.json");
+        write(&path, b"{\"v\": 3");
+        fault::fail_after_bytes(0, fault::ENOSPC);
+        let result = load_json(&path, Value::Null, &Json::default());
+        fault::clear();
+        assert_eq!(result.unwrap_err().errno(), Some(fault::ENOSPC));
+        assert_eq!(names(&dir), ["settings.json"]);
+        assert_eq!(read(&path), b"{\"v\": 3");
+    }
+
+    #[test]
+    fn the_sweep_keeps_a_live_write_until_it_is_old_and_names_it_did_not_give() {
+        let dir = TempDir::new();
+        let own = std::process::id();
+        let (old, young) = (".f.1.aaaaaaaaaaaa.tmp", ".f.1.bbbbbbbbbbbb.tmp"); // process 1 always runs
+        let mut kept = vec![
+            young.to_owned(),
+            format!(".f.{own}.abc.tmp"),
+            format!(".f.{own}.zzzzzzzzzzzz.tmp"),
+            format!("..{own}.aaaaaaaaaaaa.tmp"),
+            format!("f.{own}.aaaaaaaaaaaa.tmp"),
+        ];
+        for name in kept.iter().map(String::as_str).chain([old]) {
+            write(&dir.join(name), b"x");
+        }
+        File::options()
+            .write(true)
+            .open(dir.join(old))
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(3600))
+            .unwrap();
+        assert_eq!(sweep_temp(&dir.0).unwrap(), [old]);
+        kept.sort();
+        assert_eq!(names(&dir), kept);
+        assert!(
+            sweep_temp(&dir.join(young)).is_err(),
+            "a file is not a folder"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn the_sweep_does_not_follow_or_remove_a_symlink() {
         let dir = TempDir::new();
         write(&dir.join("target"), b"keep");
@@ -1119,7 +1609,7 @@ fn sha256_file_hashes_regular_file_and_respects_symlink_policy() {
 #[cfg(unix)]
 #[test]
 fn open_directory_rejects_traversal_parts() {
-    for bad in ["..", "a/b", ""] {
+    for bad in ["..", ".", "a/b", "a\0b", ""] {
         let err = open_directory(&[bad], None, None, None).unwrap_err();
         assert_eq!(err.name(), UNSAFE_PATH, "part {bad:?}");
     }
