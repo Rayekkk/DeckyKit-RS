@@ -945,9 +945,15 @@ fn disk(e: std::io::Error) -> NetError {
     ))
 }
 
+/// Waits for the writer of a failed or cancelled [`spool`]: with it the file is closed, on Windows also gone from its
+/// folder. A second at most, as the disk may hang.
+async fn ended<T>(writer: tokio::task::JoinHandle<T>) {
+    let _ = tokio::time::timeout(Duration::from_secs(1), writer).await;
+}
+
 /// The checked body of `url` ([`get`]'s rules) in an anonymous file in `folder` (the system's temp folder when it is
 /// not one), read from its start (`dk_net.spool`): content to decode or unpack, never kept as it is. Nothing is left
-/// on disk once it is closed or after a failure; a full disk is a `NetError`. `progress` hears the bytes so far.
+/// on disk once it is closed or after a failure (a disk that hangs is given a second); a full disk is a `NetError`. `progress` hears the bytes so far.
 pub async fn spool(
     url: &str,
     folder: &Path,
@@ -989,7 +995,8 @@ pub async fn spool(
     if let Err(e) = fetched
         && !stopped
     {
-        return Err(e); // the writer ends on its own and the anonymous file goes with it
+        ended(writer).await;
+        return Err(e);
     }
     let (file, digest) = joined(writer.await)?;
     mismatch(sha256, &digest)?;

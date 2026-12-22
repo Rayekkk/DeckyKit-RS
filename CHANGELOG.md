@@ -38,6 +38,8 @@
 - **Checks:** `check-rust.sh` runs clippy on every crate of the workspace, and an `#[allow(…)]` or `#[expect(…)]` without
   a `reason` fails it. A plugin adds the missing reasons when it moves to this version.
 - **Backend:** the answer of a plain `.method(…)` that panicked says only that it panicked, without the panic's message.
+- **Backend:** `net::spool` that fails or is cancelled answers once its file is closed, after a second at most when the disk
+  hangs. Before, on Windows the file could still be in its folder for a moment.
 - **Checks:** Ayaneo3Companion is built and tested against every change here.
 
 ### 🐛 Fixed

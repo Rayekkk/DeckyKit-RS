@@ -689,6 +689,51 @@ fn an_unknown_host_reads_as_pythons_gaierror() {
     });
 }
 
+/// The files in `folder` this process has open.
+#[cfg(target_os = "linux")]
+fn open_in(folder: &std::path::Path) -> usize {
+    std::fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .filter_map(|fd| std::fs::read_link(fd.unwrap().path()).ok())
+        .filter(|file| file.starts_with(folder))
+        .count()
+}
+
+/// On Windows an anonymous file is in its folder until it is closed.
+#[cfg(windows)]
+fn open_in(folder: &std::path::Path) -> usize {
+    std::fs::read_dir(folder).unwrap().count()
+}
+
+#[test]
+fn a_failed_spool_has_closed_its_file_when_it_answers() {
+    if !cpu_supported() {
+        return;
+    }
+    block_on(async {
+        let (port, _) = server().await;
+        local(port, CA);
+        let url = format!("https://127.0.0.1:{port}/range-short");
+        let part = Options {
+            range: Some((1, 3)),
+            ..options()
+        };
+        let dir = crate::TempDir::new();
+        // the writer is another thread: without the wait it is late in some of these
+        for _ in 0..100 {
+            spool(&url, &dir.0, None, &part, None).await.unwrap_err();
+            assert_eq!(open_in(&dir.0), 0);
+        }
+    });
+}
+
+#[tokio::test]
+async fn a_writer_that_hangs_holds_nobody_up() {
+    let hanging = ended(tokio::spawn(std::future::pending::<()>()));
+    let answered = tokio::time::timeout(Duration::from_secs(10), hanging).await;
+    assert!(answered.is_ok());
+}
+
 #[test]
 fn a_part_of_a_file_and_a_spooled_body() {
     if !cpu_supported() {
