@@ -16,7 +16,8 @@
 //!   is never written over. A failed or killed write leaves the old or the new file, and the record knows both.
 //! - [`Record::take_back`] removes a file only when its content is still what the plugin wrote and no other entry
 //!   that has it uses the same folder (two Steam apps sharing one install); such a file is the plugin's for each.
-//! - A missing game folder is never made again just to hold the plugin's file.
+//! - A missing game folder is never made again just to hold the plugin's file, and never makes the record forget one:
+//!   the folder may be on a card that is out, and the file is back with it.
 //! - [`change`] runs a change off the event loop on a copy and keeps it only when it ends; a panic is an error.
 //!
 //! ```
@@ -58,7 +59,7 @@ pub enum Placed {
 pub enum Taken {
     /// The plugin's file is removed.
     Removed,
-    /// The file was gone already.
+    /// The file was gone already, from a folder that is there.
     Gone,
     /// Its content changed since (an update of the game, the user): kept, no longer recorded.
     Changed,
@@ -374,7 +375,8 @@ impl Record {
     }
 
     /// Take file `name` of entry `key` back out of its folder (see the module); the record forgets it unless it is
-    /// [`Taken::Shared`] or [`Taken::NotOurs`].
+    /// [`Taken::Shared`] or [`Taken::NotOurs`]. While the folder is missing this is an error with `ENOENT` and the file
+    /// stays recorded; [`Record::forget`] drops an entry whose folder will not come back.
     pub fn take_back(&mut self, key: &str, name: &str) -> Result<Taken, Error> {
         self.refuse_if_broken()?;
         plain_name(name)?;
@@ -389,7 +391,8 @@ impl Record {
         {
             return Ok(Taken::Shared);
         }
-        let target = self.target_dir(key).expect("an entry").join(name);
+        let folder = self.target_dir(key).expect("an entry");
+        let target = folder.join(name);
         let taken = match std::fs::symlink_metadata(&target) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Taken::Gone,
             Err(e) => return Err(e.into()),
@@ -403,6 +406,10 @@ impl Record {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e.into()),
             }
+        }
+        // checked last, so a card taken out during the steps above counts too
+        if !folder.is_dir() {
+            return Err(Error::os(Some(crate::ENOENT), "the game's folder"));
         }
         self.commit(|r| {
             r.set(key, "files", name, None);

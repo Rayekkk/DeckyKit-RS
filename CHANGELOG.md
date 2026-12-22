@@ -61,6 +61,8 @@
 
 ### 🐛 Fixed
 - **Backend:** a number with a long fraction in a JSON file is read exactly; its last digit could change before.
+- **Backend:** `Record::take_back` no longer forgets a file while the game's folder is missing (an SD card taken out). It gives
+  an error with `ENOENT`, as `place` does, and the file can be taken back once the folder is there again.
 - **Build:** `build-backend.sh` always builds in `backend/target`, also when `CARGO_TARGET_DIR` or a cargo config names another
   folder; before, an old program from `backend/target` could get into the package without an error.
 - **Release:** the check of older updaters no longer fails on a tag with a Rust backend that keeps an empty `dk_update.py` for

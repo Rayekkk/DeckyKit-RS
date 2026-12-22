@@ -479,6 +479,26 @@ fn a_missing_game_folder_is_not_made_again() {
 }
 
 #[test]
+fn a_game_folder_that_is_away_does_not_make_the_record_forget() {
+    let mut g = game();
+    g.record.place("620", "dxgi.dll", b"ours").unwrap();
+    let away = g.dir.join("card taken out");
+    std::fs::rename(g.dir.join("game"), &away).unwrap();
+    assert_eq!(
+        g.record.take_back("620", "dxgi.dll").map_err(|e| e.errno()),
+        Err(Some(crate::ENOENT))
+    );
+    assert_eq!(g.on_disk().files("620"), vec!["dxgi.dll".to_owned()]);
+    std::fs::rename(&away, g.dir.join("game")).unwrap();
+    assert!(g.file("dxgi.dll").exists());
+    assert_eq!(g.record.files("620"), vec!["dxgi.dll".to_owned()]);
+    assert_eq!(
+        g.record.take_back("620", "dxgi.dll").unwrap(),
+        Taken::Removed
+    );
+}
+
+#[test]
 fn a_folder_shared_with_an_entry_without_the_file_does_not_keep_it() {
     let mut g = game();
     let folder = g.dir.join("game").to_string_lossy().into_owned();
