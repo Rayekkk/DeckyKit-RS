@@ -210,7 +210,9 @@ fn a_damaged_file_is_kept_aside_and_the_good_copy_put_back_in_one_step() {
     let path = dir.join("settings.json");
     write_json(&path, &json!({"v": 1}), &Json::default()).unwrap();
     write(&path, b"{\"v\": 3");
+    let before = crate::time::now_secs();
     let loaded = load_json(&path, Value::Null, &Json::default()).unwrap();
+    let after = crate::time::now_secs();
     assert_eq!(
         (loaded.value.clone(), loaded.status),
         (json!({"v": 1}), Status::Recovered)
@@ -237,6 +239,20 @@ fn a_damaged_file_is_kept_aside_and_the_good_copy_put_back_in_one_step() {
         (stamp.len(), &stamp[8..9], &stamp[15..17]),
         (23, "T", "Z-"),
         "{stamp}"
+    );
+    let (date, time) = (&stamp[..8], &stamp[9..15]);
+    let kept_at = crate::time::parse_iso(&format!(
+        "{}-{}-{}T{}:{}:{}Z",
+        &date[..4],
+        &date[4..6],
+        &date[6..],
+        &time[..2],
+        &time[2..4],
+        &time[4..]
+    ));
+    assert!(
+        kept_at.is_some_and(|t| (before..=after).contains(&t)),
+        "{stamp} is not between {before} and {after}"
     );
     assert_eq!(
         load_json(&path, Value::Null, &Json::default())
