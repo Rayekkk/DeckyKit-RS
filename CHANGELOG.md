@@ -33,6 +33,7 @@
   do; the checks of a plugin's tag refuse it.
 
 ### 🔧 Changed
+- **Requirements:** only the newest stable Decky Loader is supported, and CI tests the shim under it; before, 3.3.1 or newer.
 - **Backend:** the panel shows `Unexpected error. Details are in the Decky log.` without the name of a Python exception in
   it; the log still has the error's name and text. A plugin's tests that expect the old text need the new one.
 - **Backend** (breaking): `dk::args::bind` no longer takes the method's name, and gives any `dk::args::Args`: a tuple of

@@ -381,7 +381,7 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
   root, the aarch64 build and cargo deny: all passed.
 - `tests/test_build.py` (the build scripts and the panel code on a fixture plugin with the package
   installed in its `node_modules`) on Windows, and `tests/check-copies.test.mjs`.
-- `tests/test_shim_contract.py`: the shim and an example backend under Decky Loader 3.3.1's own plugin code (calls,
+- `tests/test_shim_contract.py`: the shim and an example backend under the newest stable Decky Loader's own plugin code (calls,
   errors, events, restart, stop, uninstall, a stop during the start, a killed Decky, a backend that ended), in WSL and
   in CI.
 - Failure tests of `dk::fs` and `Record` at every step of a write (full disk, error, kill) and property tests of the

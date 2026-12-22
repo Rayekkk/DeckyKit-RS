@@ -30,44 +30,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Find the newest stable release
-        id: newest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(gh api repos/SteamDeckHomebrew/decky-loader/releases/latest --jq .tag_name)
-          [[ $tag =~ ^v[0-9A-Za-z.-]+$ ]] || { echo "::error::no release found: $tag"; exit 1; }
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Decky Loader $tag" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: SteamDeckHomebrew/decky-loader
-          ref: refs/tags/${{ steps.newest.outputs.tag }}
-          path: decky-loader
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.14'
+      - uses: ./.github/actions/decky-loader
       - name: Install the pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Decky's dependencies at its locked versions (wheels only)
-        run: |
-          python - > "$RUNNER_TEMP/requirements.txt" <<'PY'
-          import tomllib
-          with open("decky-loader/backend/poetry.lock", "rb") as lock:
-              for package in tomllib.load(lock)["package"]:
-                  if "main" in package.get("groups", ["main"]):
-                      print(f"{package['name']}=={package['version']}")
-          PY
-          pip install --only-binary :all: -r "$RUNNER_TEMP/requirements.txt"
       - name: The shim's contract
         run: python -W error -m unittest -v tests.test_shim_contract
-        env:
-          DECKY_LOADER_SRC: decky-loader/backend
       - name: The latest release of every public plugin
         if: always()
         env:
-          DECKY_LOADER_SRC: decky-loader/backend
           GH_TOKEN: ${{ github.token }}
         run: |
           for repo in DeckyLS DeckyVibranceHDR DeckyReshade FSR4Injector DeckyEQ SpotiDeck LegionGo2Companion \

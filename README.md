@@ -4,7 +4,7 @@
 
 [![Last commit](https://img.shields.io/github/last-commit/Rayekkk/DeckyKit-RS?label=last%20commit&style=flat-square&logoColor=white&logo=git&color=0969DA)](https://github.com/Rayekkk/DeckyKit-RS/commits/main)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-9A6700?style=flat-square&logoColor=white&logo=opensourceinitiative)](LICENSE)<br>
-[![Decky Loader 3.3.1 or newer](https://img.shields.io/badge/Decky_Loader-3.3.1%2B-0E7490?style=flat-square&logoColor=white&logo=steam)](#requirements)
+[![Newest stable Decky Loader](https://img.shields.io/badge/Decky_Loader-newest_stable-0E7490?style=flat-square&logoColor=white&logo=steam)](#requirements)
 
 **Shared code for my Decky Loader plugins whose backend is written in Rust.** A plugin depends on one tagged version
 of this repository for its backend library, the `main.py` shim Decky loads, its shared panel code, its build and
@@ -30,7 +30,7 @@ Everything a plugin takes from here comes from one tag, so Cargo, npm and the wo
 
 | Requirement | Details |
 |---|---|
-| **Plugin loader** | [Decky Loader](https://decky.xyz) 3.3.1 or newer, which runs the shim on Python 3.14 |
+| **Plugin loader** | The newest stable [Decky Loader](https://decky.xyz), which runs the shim on Python 3.14 |
 | **Devices** | x86_64 and aarch64 SteamOS handhelds; backends are static musl programs |
 | **Rust** | 1.99.1, pinned by `rust-toolchain.toml` with both musl targets; MSRV of the crates is 1.89 |
 | **Node.js** | 24, for the panel build and the packager |

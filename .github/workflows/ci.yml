@@ -1,7 +1,7 @@
 # DeckyKit-RS's own checks, on Linux as on SteamOS: the crates (build/check-rust.sh: fmt, clippy -D warnings, every
 # test, also the root-only ones, aarch64), the tests on an aarch64 machine, cargo deny, shellcheck and actionlint, the compiled frontend equal to its source, and
 # the guarantee tests of the build scripts, the copy check and the panel code (tests/), and the comparison tools
-# (tools/compare), and the shim under Decky Loader's own code at the oldest supported version.
+# (tools/compare), and the shim under the newest stable Decky Loader's own code.
 # Same rules as plugin-checks.yml: actions pinned by commit SHA, read-only token, no credentials kept, locked
 # dependencies installed without their install scripts, warnings as errors.
 name: CI
@@ -53,7 +53,7 @@ jobs:
         run: cargo test --workspace --locked
 
   shim:
-    name: Shim under Decky Loader 3.3.1
+    name: Shim under the newest stable Decky Loader
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -62,26 +62,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Decky Loader v3.3.1, the oldest version the plugins support
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: SteamDeckHomebrew/decky-loader
-          ref: ffd103b9c1a4ce5bf305e7c0998eda6e05457dad # v3.3.1
-          path: decky-loader
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.14'
+      - uses: ./.github/actions/decky-loader
       - name: Install the pinned Rust toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Decky's dependencies at its locked versions (wheels only)
-        run: >-
-          pip install --only-binary :all: aiohttp==3.14.5 certifi==2026.10.19 packaging==24.2 setproctitle==1.3.8
-          multidict==6.9.1 watchdog==4.0.2 aiohttp-jinja2==1.6 aiohttp-cors==0.7.0
       - name: The shim's contract, and the weekly look at released plugins
         run: python -W error -m unittest -v tests.test_shim_contract tests.test_under_decky
-        env:
-          DECKY_LOADER_SRC: decky-loader/backend
 
   template:
     name: A new plugin from the template

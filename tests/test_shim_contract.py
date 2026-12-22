@@ -2,12 +2,12 @@
 # Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 #
 # The shim's contract with Decky Loader itself: shim/main.py and dk-plugin's example backend run under Decky's own
-# PluginWrapper, as on SteamOS, from Decky's source at the version the plugins support (3.3.1).
+# PluginWrapper, as on SteamOS, from Decky's source at its newest stable version, the only one the plugins support.
 #
 #   DECKY_LOADER_SRC=<decky-loader checkout>/backend python3.14 -W error -m unittest tests.test_shim_contract
 #
 # DK_CONTRACT_BACKEND names a backend built elsewhere (`cargo build -p dk-plugin --example contract`), for WSL.
-# Linux only; skipped without DECKY_LOADER_SRC. CI checks out the tag and installs Decky's locked dependencies.
+# Linux only; skipped without DECKY_LOADER_SRC. CI sets it up with .github/actions/decky-loader.
 import asyncio
 import getpass
 import json

@@ -1,0 +1,39 @@
+# The source of the newest stable Decky Loader in decky-loader/, with Python 3.14 and Decky's locked dependencies, for the
+# tests that run plugins under Decky's own code (DECKY_LOADER_SRC). Used by ci.yml and watch.yml after their checkout.
+# deliberate: the newest release, not a pinned one: plugins support only the newest stable version.
+name: Newest stable Decky Loader
+description: Checks out the newest stable Decky Loader and installs what its backend needs
+runs:
+  using: composite
+  steps:
+    - name: Find the newest stable release
+      id: newest
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        tag=$(gh api repos/SteamDeckHomebrew/decky-loader/releases/latest --jq .tag_name)
+        [[ $tag =~ ^v[0-9A-Za-z.-]+$ ]] || { echo "::error::no release found: $tag"; exit 1; }
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        echo "Decky Loader $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "DECKY_LOADER_SRC=decky-loader/backend" >> "$GITHUB_ENV"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: SteamDeckHomebrew/decky-loader
+        ref: refs/tags/${{ steps.newest.outputs.tag }}
+        path: decky-loader
+        persist-credentials: false
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: '3.14'
+    - name: Decky's dependencies at its locked versions (wheels only)
+      shell: bash
+      run: |
+        python - > "$RUNNER_TEMP/requirements.txt" <<'PY'
+        import tomllib
+        with open("decky-loader/backend/poetry.lock", "rb") as lock:
+            for package in tomllib.load(lock)["package"]:
+                if "main" in package.get("groups", ["main"]):
+                    print(f"{package['name']}=={package['version']}")
+        PY
+        pip install --only-binary :all: -r "$RUNNER_TEMP/requirements.txt"
