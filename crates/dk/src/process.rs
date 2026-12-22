@@ -387,12 +387,18 @@ mod tests {
 
     #[test]
     fn children_get_system_libraries_and_everything_else() {
-        // the test's own environment stands in for Decky's: only the listed names go
+        let name = "process::tests::children_get_system_libraries_and_everything_else";
+        let mut decky = BLOCKED.map(|name| (name, OsStr::new("bundle"))).to_vec();
+        decky.push(("DK_TEST_OTHER", OsStr::new("kept")));
+        if !crate::again_with(name, &decky) {
+            return;
+        }
         let env = system_env(&[("EXTRA", "1")]);
         for name in BLOCKED {
             assert!(!env.contains_key(OsStr::new(name)), "{name}");
         }
         assert!(env.contains_key(OsStr::new("PATH")));
+        assert_eq!(env[OsStr::new("DK_TEST_OTHER")], "kept");
         assert_eq!(env[OsStr::new("EXTRA")], "1");
     }
 
@@ -428,6 +434,7 @@ mod tests {
         #[cfg(target_os = "linux")]
         if std::path::Path::new("/usr/bin/python3").exists() {
             assert!(!emulated(), "the test machine itself is not emulated");
+            assert_eq!(host_path("/usr/bin/xprop"), "/usr/bin/xprop");
         }
     }
 
@@ -456,27 +463,121 @@ mod tests {
             which_in(absolute.to_str().unwrap(), OsStr::new("")),
             Some(absolute)
         );
+        let sh = which("sh").expect("in this process's own PATH");
+        assert!(sh.is_absolute() && sh.ends_with("sh"), "{sh:?}");
     }
 
     #[test]
     #[cfg(unix)]
     fn the_session_env_names_only_this_users_own_session() {
-        let env = session_env(&[("LC_ALL", "C.UTF-8")]);
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
         let uid = nix::unistd::geteuid();
+        let not_ours = if uid.is_root() { "/missing" } else { "/" };
+        let inherited = [
+            ("XDG_RUNTIME_DIR", OsStr::new(not_ours)),
+            (
+                "DBUS_SESSION_BUS_ADDRESS",
+                OsStr::new("unix:path=/dev/null"),
+            ),
+        ];
+        let name = "process::tests::the_session_env_names_only_this_users_own_session";
+        if !crate::again_with(name, &inherited) {
+            return;
+        }
+        let env = session_env(&[("LC_ALL", "C.UTF-8")]);
         let home = nix::unistd::User::from_uid(uid).unwrap().unwrap().dir;
         assert_eq!(env[OsStr::new("HOME")], home.as_os_str());
         assert_eq!(env[OsStr::new("LC_ALL")], "C.UTF-8");
         for name in BLOCKED {
             assert!(!env.contains_key(OsStr::new(name)), "{name}");
         }
-        if let Some(runtime) = env.get(OsStr::new("XDG_RUNTIME_DIR")) {
-            use std::os::unix::fs::MetadataExt;
-            let meta = std::fs::metadata(runtime).unwrap();
-            assert!(meta.is_dir() && meta.uid() == uid.as_raw());
+        // whether this user's session is up depends on the machine; the test below has both
+        let own = |path: &str| std::fs::metadata(path).is_ok_and(|m| m.uid() == uid.as_raw());
+        let runtime = format!("/run/user/{uid}");
+        let bus = format!("{runtime}/bus");
+        let address = format!("unix:path={bus}");
+        let is_socket = std::fs::metadata(&bus).is_ok_and(|m| m.file_type().is_socket());
+        assert_eq!(
+            env.get(OsStr::new("XDG_RUNTIME_DIR")),
+            own(&runtime).then_some(&runtime.into())
+        );
+        assert_eq!(
+            env.get(OsStr::new("DBUS_SESSION_BUS_ADDRESS")),
+            (own(&bus) && is_socket).then_some(&address.into())
+        );
+    }
+
+    /// Needs root: `--ignored owners` as root (build/check-rust.sh).
+    #[test]
+    #[cfg(unix)]
+    #[ignore]
+    fn owners_as_root_the_session_env_keeps_only_the_users_own_folder_and_socket() {
+        use std::os::unix::{fs::chown, net::UnixListener};
+        const USER: u32 = 54_321; // nobody has it, so no session of theirs is up
+        const NAMES: [(&str, &str); 2] = [
+            ("XDG_RUNTIME_DIR", "DK_TEST_RUNTIME"),
+            ("DBUS_SESSION_BUS_ADDRESS", "DK_TEST_BUS"),
+        ];
+        if std::env::var_os("DK_TEST_RUNTIME").is_some() {
+            std::env::set_current_dir("/").unwrap();
+            nix::unistd::seteuid(USER.into()).unwrap();
+            let env = session_env(&[]);
+            for (name, expected) in NAMES {
+                let value = env.get(OsStr::new(name)).cloned().unwrap_or_default();
+                assert_eq!(value, std::env::var_os(expected).unwrap(), "{name}");
+            }
+            return;
         }
-        if let Some(bus) = env.get(OsStr::new("DBUS_SESSION_BUS_ADDRESS")) {
-            assert!(bus.to_string_lossy().starts_with("unix:path=/"));
+        let becomes = |inherited: [&str; 2], expected: [&str; 2]| {
+            let [(runtime, runtime_after), (bus, bus_after)] = NAMES;
+            let env = [
+                (runtime, inherited[0]),
+                (bus, inherited[1]),
+                (runtime_after, expected[0]),
+                (bus_after, expected[1]),
+            ];
+            let name = "process::tests::owners_as_root_the_session_env_keeps_only_the_users_own_folder_and_socket";
+            crate::again_with(name, &env.map(|(key, value)| (key, OsStr::new(value))));
+        };
+        let dir = crate::TempDir::new();
+        let folder = |name: &str, owner: u32, bus_owner: Option<u32>| {
+            let path = dir.join(name);
+            std::fs::create_dir(&path).unwrap();
+            chown(&path, Some(owner), None).unwrap();
+            if let Some(owner) = bus_owner {
+                UnixListener::bind(path.join("bus")).unwrap();
+                chown(path.join("bus"), Some(owner), None).unwrap();
+            }
+            path.to_str().unwrap().to_owned()
+        };
+        let own = folder("own", USER, None);
+        let roots = folder("roots", 0, None);
+        let with_bus = folder("with-bus", USER, Some(USER));
+        let with_roots_bus = folder("with-roots-bus", USER, Some(0));
+        let bus = format!("{with_bus}/bus");
+        let bus_address = format!("unix:path={bus}");
+
+        becomes([&own, ""], [&own, ""]);
+        for other in [&roots, &bus, &own[1..], "/missing"] {
+            becomes([other, ""], ["", ""]);
         }
+        becomes([&own, &bus_address], [&own, &bus_address]);
+        for other in [
+            format!("unix:path={with_roots_bus}/bus"),
+            format!("unix:path={own}"),
+            format!("unix:path={}", &bus[1..]),
+            bus.clone(),
+        ] {
+            becomes([&own, &other], [&own, ""]);
+        }
+        becomes([&with_bus, ""], [&with_bus, &bus_address]);
+        becomes([&with_roots_bus, ""], [&with_roots_bus, ""]);
+
+        let session = crate::TempDir(format!("/run/user/{USER}").into());
+        std::fs::create_dir_all(&session.0).unwrap();
+        becomes([&own, ""], [&own, ""]);
+        chown(&session.0, Some(USER), None).unwrap();
+        becomes([&own, ""], [session.0.to_str().unwrap(), ""]);
     }
 
     #[test]

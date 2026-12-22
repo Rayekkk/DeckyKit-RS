@@ -216,7 +216,9 @@ fn a_backend_stopped_while_it_waits_for_the_earlier_one_runs_no_step() {
     let place = Place::new("waits");
     let mut first = Backend::start(&place.0, "a.sock", LOADER);
     first.connect().call("echo", &json!([]));
-    let mut second = Backend::start(&place.0, "b.sock", LOADER);
+    let log = place.0.join("second.log");
+    let env = [LOADER, &[("DRL_PLUGIN_LOG", log.to_str().unwrap())]].concat();
+    let mut second = Backend::start(&place.0, "b.sock", &env);
     second.connect();
     until("the second start", || {
         (place.steps().len() == 4).then_some(())
@@ -225,6 +227,12 @@ fn a_backend_stopped_while_it_waits_for_the_earlier_one_runs_no_step() {
     second.stop();
     assert_eq!(second.ended().code(), Some(0));
     assert_eq!(place.steps(), ["start", "migration", "main", "start"]);
+    let text = std::fs::read_to_string(&log).unwrap();
+    let waits = text.matches("waiting for the earlier backend of").count();
+    assert!(
+        (1..3).contains(&waits),
+        "every 5 s, not at every try: {text}"
+    );
     assert!(first.runs());
 }
 

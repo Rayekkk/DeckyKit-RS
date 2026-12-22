@@ -162,6 +162,11 @@ mod tests {
             refused::<()>(json!([1]), &[], &[]),
             "the number of arguments is 1, not 0"
         );
+        assert_eq!(
+            refused::<()>(json!([1]), &["a"], &[]),
+            "the number of arguments is 1, not 0",
+            "one that the method does not take"
+        );
         let optional = [("b", json!(1))];
         for args in [json!([]), json!([1, 2, 3])] {
             let given = args.as_array().unwrap().len();

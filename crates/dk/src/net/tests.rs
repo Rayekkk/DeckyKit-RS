@@ -979,26 +979,6 @@ fn ssl_cert_file_replaces_the_roots_as_in_python() {
     assert_eq!(roots_from(Some(b"not a certificate")).len(), webpki);
 }
 
-/// Runs the test `name` once more in a process of its own, with `key` set: `true` there, `false` here once it passed.
-fn again_with(name: &str, key: &str, value: &Path) -> bool {
-    const AGAIN: &str = "DK_TEST_AGAIN";
-    if std::env::var_os(AGAIN).is_some() {
-        return true;
-    }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &format!("net::tests::{name}")])
-        .env(AGAIN, "1")
-        .env(key, value)
-        .output()
-        .unwrap();
-    let text = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        output.status.success() && text.contains("1 passed"),
-        "{text}"
-    );
-    false
-}
-
 #[test]
 fn a_server_the_ssl_cert_file_trusts_is_trusted() {
     if !cpu_supported() {
@@ -1007,8 +987,8 @@ fn a_server_the_ssl_cert_file_trusts_is_trusted() {
     let dir = crate::TempDir::new();
     let file = dir.join("ca.pem");
     std::fs::write(&file, CA).unwrap();
-    let name = "a_server_the_ssl_cert_file_trusts_is_trusted";
-    if !again_with(name, "SSL_CERT_FILE", &file) {
+    let name = "net::tests::a_server_the_ssl_cert_file_trusts_is_trusted";
+    if !crate::again_with(name, &[("SSL_CERT_FILE", file.as_os_str())]) {
         return;
     }
     let config = tls_config(); // the real one: no test server is set yet
@@ -1025,7 +1005,8 @@ fn a_server_the_ssl_cert_file_trusts_is_trusted() {
 #[test]
 fn a_local_name_is_asked_of_the_system() {
     let dir = crate::TempDir::new();
-    if !again_with("a_local_name_is_asked_of_the_system", "PATH", &dir.0) {
+    let name = "net::tests::a_local_name_is_asked_of_the_system";
+    if !crate::again_with(name, &[("PATH", dir.0.as_os_str())]) {
         return;
     }
     let getent = Path::new(&std::env::var_os("PATH").unwrap()).join("getent");

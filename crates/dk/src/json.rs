@@ -246,6 +246,7 @@ mod tests {
             "{\n    \"a\": [\n        1,\n        {\n            \"b\": 1\n        }\n    ]\n}"
         );
         assert_eq!(dumps(&json!(-5), None), "-5");
+        assert_eq!(dumps(&json!("a b"), None), "\"a b\"");
     }
 
     #[test]
@@ -276,13 +277,14 @@ mod tests {
             parse(b"\xef\xbb\xbf{\"a\": 1}", None).unwrap(),
             json!({"a": 1})
         );
-        let deep = format!("{}{}", "[".repeat(64), "]".repeat(64));
-        assert!(parse(deep.as_bytes(), None).is_ok());
-        let deeper = format!("{}{}", "[".repeat(65), "]".repeat(65));
-        assert_eq!(
-            parse(deeper.as_bytes(), None).unwrap_err().message(),
-            "nested deeper than 64 levels"
-        );
+        for (open, inner, close) in [("[", "", "]"), ("{\"a\": ", "1", "}")] {
+            let nested = |n| format!("{}{inner}{}", open.repeat(n), close.repeat(n));
+            assert!(parse(nested(64).as_bytes(), None).is_ok());
+            assert_eq!(
+                parse(nested(65).as_bytes(), None).unwrap_err().message(),
+                "nested deeper than 64 levels"
+            );
+        }
         let order = parse(b"{\"z\": 1, \"a\": 2}", None).unwrap();
         assert_eq!(
             order.as_object().unwrap().keys().collect::<Vec<_>>(),

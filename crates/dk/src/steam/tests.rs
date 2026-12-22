@@ -77,8 +77,8 @@ fn a_zero_filled_or_cut_binary_file_is_damaged_not_fatal() {
         "string without its end"
     );
     assert_eq!(
-        binary_kv(b"\x02key\0\x01\x02").unwrap_err().reason,
-        "cut short"
+        binary_kv(b"\x02key\0\x01\x02").unwrap_err().to_string(),
+        "damaged at byte 5: cut short"
     );
     assert_eq!(
         binary_kv(b"\x09key\0").unwrap_err().reason,
@@ -139,6 +139,43 @@ fn text_kv_refuses_what_is_not_keyvalues() {
 }
 
 #[test]
+fn both_parsers_read_the_deepest_nesting_and_nothing_below_it() {
+    let binary = |levels| binary_kv(&b"\0k\0".repeat(levels)).map(|_| ());
+    let text = |levels| text_kv(&b"k {".repeat(levels)).map(|_| ());
+    for parsed in [binary(MAX_DEPTH), text(MAX_DEPTH)] {
+        assert_eq!(parsed, Ok(()));
+    }
+    for parsed in [binary(MAX_DEPTH + 1), text(MAX_DEPTH + 1)] {
+        assert_eq!(parsed.unwrap_err().reason, "nested too deep");
+    }
+}
+
+#[test]
+fn a_comment_ends_with_its_line() {
+    assert_eq!(
+        text_kv(b"// an odd comment\n\"a\" 1 // \"b\" 2\nc 3 // end").unwrap(),
+        vec![("a".into(), text("1")), ("c".into(), text("3"))]
+    );
+}
+
+#[test]
+fn a_whole_number_is_any_integer_or_digits() {
+    for (value, number) in [
+        (Kv::U32(u32::MAX), Some(u32::MAX.into())),
+        (Kv::U64(u64::MAX), Some(u64::MAX)),
+        (Kv::I64(620), Some(620)),
+        (Kv::I64(-1), None),
+        (Kv::F32(1.0), None),
+        (text("0620"), Some(620)),
+        (text("+620"), None),
+        (text("18446744073709551616"), None),
+        (text(""), None),
+    ] {
+        assert_eq!(value.as_u64(), number, "{value:?}");
+    }
+}
+
+#[test]
 fn a_repeated_key_keeps_its_place_and_its_last_value() {
     assert_eq!(
         text_kv(b"a 1 b 2 a 3").unwrap(),
@@ -161,6 +198,21 @@ fn libraries_are_listed_once_by_real_path_main_first() {
         .bytes(),
     );
     std::fs::write(&file, data).unwrap();
+    assert_eq!(libraries(&steam.root), vec![steam.root.clone(), second]);
+}
+
+#[test]
+fn libraries_are_read_from_the_format_before_2021() {
+    let steam = FakeSteam::new();
+    let second = steam.home.join("SD");
+    let folders = vec![
+        ("TimeNextStatsReport".into(), text("1600000000")),
+        ("1".into(), text(&second.to_string_lossy())),
+    ];
+    steam.file(
+        &steam.root.join("steamapps").join("libraryfolders.vdf"),
+        &text_bytes(&vec![("LibraryFolders".into(), Kv::Map(folders))]),
+    );
     assert_eq!(libraries(&steam.root), vec![steam.root.clone(), second]);
 }
 
@@ -188,6 +240,10 @@ fn apps_skip_damaged_manifests_and_unsafe_folders() {
             &apps_dir.join(format!("appmanifest_{id}.acf")),
             format!("\"AppState\" {{ \"appid\" \"{id}\" \"installdir\" \"{dir}\" }}").as_bytes(),
         );
+    }
+    for other in ["appmanifest_6.acf.tmp", "copy of appmanifest_6.acf"] {
+        let state = b"\"AppState\" { \"appid\" \"6\" \"installdir\" \"Game\" }";
+        steam.file(&apps_dir.join(other), state);
     }
     let found = apps(&steam.root);
     let ids: Vec<_> = found.iter().map(|a| (a.appid, a.name.as_str())).collect();

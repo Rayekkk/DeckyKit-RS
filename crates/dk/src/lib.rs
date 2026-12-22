@@ -232,6 +232,28 @@ impl Drop for TempDir {
     }
 }
 
+/// Runs the test `name` (its whole path) once more in a process of its own, with `env` set: `true` there, `false` here
+/// once it passed.
+#[cfg(test)]
+pub(crate) fn again_with(name: &str, env: &[(&str, &std::ffi::OsStr)]) -> bool {
+    const AGAIN: &str = "DK_TEST_AGAIN";
+    if std::env::var_os(AGAIN).is_some() {
+        return true;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--include-ignored", "--exact", name])
+        .env(AGAIN, "1")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && text.contains("1 passed"),
+        "{text}"
+    );
+    false
+}
+
 /// `Result` with an [`Error`].
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
