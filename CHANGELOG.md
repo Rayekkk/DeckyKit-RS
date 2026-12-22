@@ -67,6 +67,11 @@
   them.
 - **Checks:** a compiler warning with the word "panicked" in it no longer fails `check-rust.sh`.
 
+### 🗑️ Removed
+- **Backend:** `dk_plugin::homebrew_dir()`. A plugin that needs the folder reads `DECKY_HOME` itself.
+- **Panel:** the package's `./steam` export. The types of the Steam client stay at
+  `node_modules/@rayek/deckykit/frontend/steam.d.ts`, where the plugins take them from.
+
 ## [0.5.0] - 2026-12-21
 
 ### 🗑️ Removed

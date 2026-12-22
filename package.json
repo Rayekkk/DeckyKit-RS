@@ -29,9 +29,6 @@
       "types": "./frontend/dist/*.d.ts",
       "default": "./frontend/dist/*.js"
     },
-    "./steam": {
-      "types": "./frontend/steam.d.ts"
-    },
     "./build/*": "./build/*",
     "./package.json": "./package.json"
   },

@@ -138,7 +138,6 @@ const LOADER: &[(&str, &str)] = &[
     ("DECKY_PLUGIN_SETTINGS_DIR", "/s"),
     ("DECKY_PLUGIN_DIR", "/p"),
     ("DECKY_USER_HOME", "/u"),
-    ("DECKY_HOME", "/h"),
 ];
 
 #[test]
@@ -149,7 +148,7 @@ fn a_loader_connects_twice_gets_the_events_and_stops_it() {
     assert_eq!(
         calls.call("loader", &json!([]))["res"],
         json!({"available": true, "version": "1.2.3", "features": ["updates", "events"],
-               "folders": ["/s", "/p", "/u", "/h"]})
+               "folders": ["/s", "/p", "/u"]})
     );
     events.send(&json!({"events": true}));
     assert_eq!(events.call("echo", &json!([]))["success"], true); // so the line before it was read

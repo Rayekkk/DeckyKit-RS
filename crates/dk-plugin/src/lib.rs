@@ -653,11 +653,6 @@ pub fn user_home() -> Option<PathBuf> {
     env_dir("DECKY_USER_HOME")
 }
 
-/// `DECKY_HOME`: `~/homebrew`.
-pub fn homebrew_dir() -> Option<PathBuf> {
-    env_dir("DECKY_HOME")
-}
-
 // ---- the plugin's log, as decky.logger writes it ----
 
 static LOG: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();

@@ -56,7 +56,6 @@ fn main() {
                 dk_plugin::settings_dir(),
                 dk_plugin::plugin_dir(),
                 dk_plugin::user_home(),
-                dk_plugin::homebrew_dir(),
             ];
             Ok(json!({
                 "available": dk_plugin::available(),
