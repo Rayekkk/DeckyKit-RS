@@ -51,9 +51,12 @@ class LegacyUpdaters(unittest.TestCase):
 
     def test_an_updater_that_accepts_it_and_a_rust_version(self):
         self.tag("1.0.0", {"updates.py": UPDATER.format(limit=1 << 20)})
-        self.tag("2.0.0", {"main.py": "class Plugin: pass\n", "backend/Cargo.toml": "[package]\n"})
+        rust = {"main.py": "class Plugin: pass\n", "backend/Cargo.toml": "[package]\n"}
+        self.tag("2.0.0-pre.1", {**rust, "dk_update.py": '# kept only for the updater of 1.x\n'})
+        self.tag("2.0.0", rust)
         code, out = self.check()
         self.assertEqual(code, 0, out)
+        self.assertIn("2.0.0-pre.1  OK   not run: the updater is DeckyKit-RS's", out)
         self.assertIn("2.0.0  OK   not run: the updater is DeckyKit-RS's", out)
 
     def test_a_refusal_and_an_unknown_updater_fail(self):

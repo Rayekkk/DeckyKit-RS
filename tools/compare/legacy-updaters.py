@@ -147,6 +147,8 @@ def check_tag(root: Path, zip_path: Path) -> str:
     expected_name = f"{folder}-{version}.zip"
     if zip_path.name != expected_name:
         raise ValueError(f"the asset must be named {expected_name}")
+    if (root / "backend" / "Cargo.toml").exists():  # first: its dk_update.py may be an empty stand-in for old updaters
+        return "not run: the updater is DeckyKit-RS's dk::update, tested there"
     files = dict(sources(root))
     if "dk_update.py" in files:
         dk = load(root, "dk_update.py")
@@ -196,8 +198,6 @@ def check_tag(root: Path, zip_path: Path) -> str:
             if not 0 < len(data) <= module.MAX_DOWNLOAD_BYTES:
                 raise ValueError(f"{len(data)} bytes; the limit is {module.MAX_DOWNLOAD_BYTES}")
             return f"{rel}: no archive check, only the limit of {module.MAX_DOWNLOAD_BYTES // MIB} MiB and the name"
-    if (root / "backend" / "Cargo.toml").exists():
-        return "not run: the updater is DeckyKit-RS's dk::update, tested there"
     raise ValueError("no updater found at this tag")
 
 
