@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.0] - 2026-12-22
 
 ### ✨ Added
 - **Backend:** from `Plugin::run` on, a panic anywhere, also in a background task, leaves an ERROR line in the plugin's log
