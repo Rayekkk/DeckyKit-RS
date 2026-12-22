@@ -1660,7 +1660,7 @@ mod root {
     /// Needs root: `--ignored owners` as root (build/check-rust.sh).
     #[test]
     #[ignore]
-    fn owners_as_root_only_the_users_own_whole_zip_counts_as_saved() {
+    fn owners_as_root_only_the_whole_zip_itself_counts_as_saved() {
         let home = TempDir::new();
         let elsewhere = TempDir::new();
         let zip = zip_of(&files("1.2.0"));
