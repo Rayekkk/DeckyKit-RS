@@ -8,8 +8,8 @@
 #   mutants.sh run <i> <n> <out>   part i of n (from 0), results in <out>/mutants.out
 # Scope: SINCE=<commit> takes the code changed since then, otherwise FILES="src/a.rs src/b/*.rs" (paths from the Rust
 # workspace). Exits 0 when every mutant of the part was tested, also when some survived: that is for the reader.
-# A part first runs the tests three times without a mutant and ends at the first failure: a test that fails now and then
-# would count mutants as caught.
+# A part first runs the tests three times without a mutant, 20 minutes at most each, and ends at the first failure: a test
+# that fails now and then would count mutants as caught.
 set -euo pipefail
 repo=$PWD
 rust=backend
@@ -52,8 +52,10 @@ run)
     # reserves 64 MiB for each arena, up to 8 arenas a core: with two of them the tests alone stay well below it.
     export MALLOC_ARENA_MAX=2
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER='prlimit --as=4294967296'
+    # Built first, so the limit of a run is for the tests alone: one that hangs must not hold the machine for hours.
+    CARGO_TARGET_DIR="$tmp/unchanged" cargo test --workspace --locked --no-run
     for run in 1 2 3; do
-        CARGO_TARGET_DIR="$tmp/unchanged" cargo test --workspace --locked ||
+        CARGO_TARGET_DIR="$tmp/unchanged" timeout -k 10 "${TEST_LIMIT:-1200}" cargo test --workspace --locked ||
             { echo "::error::the tests fail without a mutant (run $run of 3)" >&2; exit 4; }
     done
     rm -rf "$tmp/unchanged" # the disk is needed for the copies

@@ -10,8 +10,14 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "mutants.sh"
 CARGO = """#!/bin/bash
+case " $* " in *" --no-run "*) exit ;; esac
 echo "$1 $CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER arenas=$MALLOC_ARENA_MAX" >> "$CALLS"
-if [ "$1" = test ]; then [ "$(wc -l < "$CALLS")" != "$FAILS" ]; exit; fi
+if [ "$1" = test ]; then
+    run=$(wc -l < "$CALLS")
+    [ "$run" != "$HANGS" ] || sleep 60
+    [ "$run" != "$FAILS" ]
+    exit
+fi
 mkdir -p "$TMPDIR/test/settings"
 touch "$TMPDIR/test/settings/rgb.json"
 chmod 500 "$TMPDIR/test/settings"
@@ -32,7 +38,10 @@ class RunTests(unittest.TestCase):
     def test_no_mutant_is_tested_when_the_tests_fail_once_without_one(self):
         self.assertEqual(self.part(0, fails=2), (4, [f"test {self.LIMIT}"] * 2))
 
-    def part(self, code, fails=0):
+    def test_a_run_that_hangs_is_ended_and_fails_the_part(self):
+        self.assertEqual(self.part(0, hangs=2), (4, [f"test {self.LIMIT}"] * 2))
+
+    def part(self, code, fails=0, hangs=0):
         """Exit code of a part, and what it ran."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -43,9 +52,10 @@ class RunTests(unittest.TestCase):
             linked = root / "code" / "locked"  # the copies link to the checkout, which must stay as it is
             linked.mkdir(mode=0o500)
             env = {**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}", "TMPDIR": str(root / "tmp"),
-                   "CODE": str(code), "FAILS": str(fails), "CALLS": str(root / "calls"), "FILES": "src/a.rs", "JOBS": "1"}
+                   "CODE": str(code), "FAILS": str(fails), "HANGS": str(hangs), "TEST_LIMIT": "5",
+                   "CALLS": str(root / "calls"), "FILES": "src/a.rs", "JOBS": "1"}
             run = subprocess.run(["bash", str(SCRIPT), "run", "0", "1", str(root / "out")], cwd=root / "code", env=env,
-                                 capture_output=True, text=True)
+                                 capture_output=True, text=True, timeout=30)
             left = list((root / "tmp").iterdir())
             subprocess.run(["chmod", "-R", "u+rwX", str(root / "tmp")], check=True)
             self.assertEqual(left, [], run.stderr)
