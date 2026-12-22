@@ -432,4 +432,4 @@ A release: change the version in `package.json` and both crates, add the CHANGEL
   is adapted from `@decky/rollup` 1.0.2 (BSD-3-Clause).
 - `dk-plugin` and the shim are forked from DeckyReloaded's `drl-plugin` (MIT or Apache-2.0).
 - The crates on [crates.io](https://crates.io) listed in `Cargo.lock`, among them tokio, hyper, rustls with
-  graviola, serde_json, sha2, zip and lzma-rust2.
+  graviola, serde_json, sha2 and zip.
