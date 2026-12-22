@@ -20,6 +20,13 @@
   `dk::rpc::UNEXPECTED`.
 - **Backend:** `dk::caught` runs work that may borrow and gives its panic as the error `dk::panicked()`, so the code after
   it can put things back or go on; `dk::caught_async` does the same for a future.
+- **Backend:** update channels. `Updates::check_in` and `download_from` take a `dk::update::Channel`: `Stable`, which is what
+  `check` and `download` still use, or `Beta`, which also offers pre-releases tagged `X.Y.Z-pre.N`. An installed pre-release
+  gets the first newer stable release.
+- **Panel:** `Update channel` (Stable or Beta) in the Updates section, for a plugin whose `UpdateClient` has `channels: true`.
+  Nothing changes for other plugins. How to add it: [update channels](docs/GUIDE.md#update-channels).
+- **Release:** `package.mjs` takes the version `X.Y.Z-pre.N`, and `plugin-release.yml` marks the draft of such a tag as a
+  pre-release.
 - **Checks:** between releases a plugin may use the branch `next` of this repository, when Cargo, npm and the workflows all
   do; the checks of a plugin's tag refuse it.
 
@@ -40,6 +47,7 @@
 - **Backend:** the answer of a plain `.method(…)` that panicked says only that it panicked, without the panic's message.
 - **Backend:** `net::spool` that fails or is cancelled answers once its file is closed, after a second at most when the disk
   hangs. Before, on Windows the file could still be in its folder for a moment.
+- **Build:** `package.mjs` refuses a `backend/Cargo.toml` whose version is not the plugin's.
 - **Checks:** Ayaneo3Companion is built and tested against every change here.
 - **Checks:** `check-rust.sh` on Windows builds in `%USERPROFILE%\.cache\DeckyKit-RS\target` unless `CARGO_TARGET_DIR`
   names a folder. Under a folder with a low integrity label the tests could not write to the temp folder.
@@ -48,6 +56,8 @@
 - **Backend:** a number with a long fraction in a JSON file is read exactly; its last digit could change before.
 - **Build:** `build-backend.sh` always builds in `backend/target`, also when `CARGO_TARGET_DIR` or a cargo config names another
   folder; before, an old program from `backend/target` could get into the package without an error.
+- **Release:** the check of older updaters no longer fails on a tag with a Rust backend that keeps an empty `dk_update.py` for
+  them.
 - **Checks:** a compiler warning with the word "panicked" in it no longer fails `check-rust.sh`.
 
 ## [0.5.0] - 2026-12-21

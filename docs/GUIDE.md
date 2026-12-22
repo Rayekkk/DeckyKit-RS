@@ -46,7 +46,7 @@ deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "vX.Y.Z", ver
 | `dk::json` | Strict JSON reading and writing: no duplicate keys, NaN or Infinity, bounded nesting; keys keep their order |
 | `dk::process` | Other programs with the system's libraries and a timeout, the user's session environment |
 | `dk::net` | (`net`) HTTPS with verified TLS (webpki roots), bounded in size and time, downloads with cancel |
-| `dk::update` | (`update`) The plugin's own update from GitHub releases into the user's Downloads |
+| `dk::update` | (`update`) The plugin's own update from GitHub releases into the user's Downloads, on the Stable or the Beta [channel](#update-channels) |
 | `dk::sys` | System calls without a safe interface (an amdgpu query); the only `unsafe` code |
 | `dk::plugin` | The `dk-plugin` crate, re-exported |
 
@@ -223,6 +223,67 @@ Decky's SIGKILL. When Decky itself crashed or was killed, the shim stops the plu
 The panel code ships compiled (`frontend/dist`, `.js` and `.d.ts`), because a plugin's TypeScript does not compile
 sources inside `node_modules` and CI installs with `--ignore-scripts`.
 
+### Update channels
+
+A user can choose the **Stable** or the **Beta** channel in the Updates section of About. Stable is the default and asks only
+for GitHub's latest release. Beta offers the newest of that one and of the pre-releases tagged `X.Y.Z-pre.N`, so its users
+get `2.1.0-pre.1`, `2.1.0-pre.2` and then `2.1.0`. Who goes back to Stable keeps the installed version until a newer
+stable one is out.
+
+A plugin has the choice once its two update methods take the channel and its panel says so. Without that it stays on Stable
+and shows no choice. In the backend each method gets an optional last argument, `"stable"` when it is left out:
+
+```rust
+use std::rc::Rc;
+
+use dk::json;
+use dk::plugin::Plugin;
+use dk::rpc::{Boundary, TypedMethods, on};
+use dk::update::{Channel, Updates};
+
+fn update_methods(plugin: Plugin, rpc: &Boundary, updates: &Rc<Updates>) -> Plugin {
+    plugin
+        .rpc(
+            rpc,
+            "check_for_updates",
+            &[],
+            &[("channel", json!("stable"))],
+            on(updates, |u, (channel,): (Channel,)| async move {
+                Ok(u.check_in(channel, true).await) // before: u.check(true)
+            }),
+        )
+        .rpc(
+            rpc,
+            "perform_update",
+            &["expected_version"],
+            &[("channel", json!("stable"))],
+            on(updates, |u, (expected, channel): (String, Channel)| async move {
+                Ok(u.download_from(channel, &expected).await) // before: u.download(&expected)
+            }),
+        )
+}
+```
+
+In DeckyLS the updater is a field of the service, so there it is `on(&lsfg, |s, (channel,): (Channel,)| …)` with
+`s.updates.check_in(channel, true)`. In the panel, the two types and `channels: true`:
+
+```tsx
+const checkUpdates = callable<[channel?: UpdateChannel], UpdateCheck>("check_for_updates");
+const performUpdate = callable<[version: string, channel?: UpdateChannel], UpdateDownload>("perform_update");
+
+const updates = new UpdateController({ check: checkUpdates, download: performUpdate, channels: true }, "deckyls");
+```
+
+Panel tests that compare the arguments of these calls now see the channel last: `['stable']` and `['0.6.0', 'stable']`.
+`UpdateSection` shows the choice and the controller does the rest: it keeps the choice for this plugin, and a change takes the
+old channel's offer, download and Decky badge away and checks the new one.
+
+For a pre-release, put the same `X.Y.Z-pre.N` (N from 1) in `plugin.json`, `package.json`, `package-lock.json`,
+`backend/Cargo.toml` and at the top of the CHANGELOG (`## [2.1.0-pre.1] - 2027-01-10`), and push that tag. The draft it makes is
+marked as a pre-release; keep the mark when you publish it, because the updater refuses a number that does not fit it.
+Updaters from before the channels ask for `releases/latest`, which GitHub never answers with a pre-release, so they do not
+see it.
+
 ### Checked copies
 
 Decky, Cargo, rollup and unittest read these from the plugin's own folder, so the plugin keeps a copy of each.
@@ -283,7 +344,8 @@ A private repository whose plan has no attestations passes `with: { attest: fals
 I publish it after testing on hardware.
 
 `plugin-checks.yml` also runs the Rust tests on an aarch64 machine when `plugin.json` lists an aarch64 backend.
-`plugin-release.yml` stops when the updater of a version already released would refuse the new ZIP.
+`plugin-release.yml` stops when the updater of a version already released would refuse the new ZIP; a tag `X.Y.Z-pre.N`
+makes a draft marked as a pre-release, without that check ([update channels](#update-channels)).
 
 Workflows of this repository that look at the plugins:
 
@@ -328,6 +390,8 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
 - DeckyLS, DeckyVibranceHDR, FSR4Injector, DeckyReshade, DeckyEQ and SpotiDeck build from a tag, pass
   `plugin-checks.yml` on GitHub and behave like their last Python versions in `tools/compare`. DeckyEQ's audio stage
   passes its tests on GitHub's ARM runner; no backend has run on an ARM console.
+- The update channels in a trial build of DeckyLS: its backend against a stand-in for GitHub over TLS in WSL (both channels,
+  downloads, an installed pre-release) and its panel tests. Not yet with a real pre-release on GitHub or on a console.
 - On a Legion Go 2, FSR4Injector built from 0.4.0 ran on SteamOS 3.9.8 with Decky Loader 4.0.0, and DeckyLS ran on Decky
   Loader 3.3.1 on the code before 0.2.0. `plugin-release.yml` has not made a release yet.
 
