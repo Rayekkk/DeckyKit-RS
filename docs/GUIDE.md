@@ -217,7 +217,7 @@ Decky's SIGKILL. When Decky itself crashed or was killed, the shim stops the plu
 | `build/check-build.mjs` | Checks `dist/index.js` the way Steam loads it |
 | `build/package.mjs` | Builds the reproducible ZIP with npm and Rust licences, and reads it back |
 | `build/build-backend.sh` | Builds the backend for every processor `plugin.json` lists |
-| `build/check-rust.sh` | fmt, clippy, tests (also the root-only ones), aarch64 build, cargo deny |
+| `build/check-rust.sh` | fmt, clippy, tests (also the root-only ones), aarch64 build, cargo deny. On Windows it builds in `%USERPROFILE%\.cache\DeckyKit-RS\target`, one folder for each plugin, unless `CARGO_TARGET_DIR` names another |
 | `build/check-copies.mjs` | The checked copies and the one-tag rule (or `next` everywhere) |
 
 The panel code ships compiled (`frontend/dist`, `.js` and `.d.ts`), because a plugin's TypeScript does not compile
@@ -306,6 +306,7 @@ Workflows of this repository that look at the plugins:
 | `main.py is not DeckyKit-RS's shim/main.py` (build) | Copy `shim/main.py`. |
 | `Rust crate ... ships no licence file and there is no standard text for ...` | Add the SPDX text as `build/licenses/<ID>.txt` to DeckyKit-RS. |
 | `bin/backend-<cpu> is older than backend/...` | Run `npm run build` again before packaging. |
+| On Windows `cargo test` cannot write to the temp folder and leaves `backend/proptest-regressions/` | The folders above have a low integrity label, which a program started from `backend/target` gets too. Run `check-rust.sh`, or set `CARGO_TARGET_DIR` to a folder elsewhere. |
 
 ## Updates
 

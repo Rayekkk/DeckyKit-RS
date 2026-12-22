@@ -19,14 +19,22 @@ windows=0
 # every silenced warning says why: #[allow(lint, reason = "…")]
 lints=(-D warnings -D clippy::allow_attributes_without_reason)
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) windows=1 ;; esac
+# On Windows not in target/ of the repository: a program started from a folder with a low integrity label (the label
+# comes from the folders above) may not write to the temp folder, and the tests fail. One folder for each workspace, not
+# in AppData: Windows shows new folders there only to the app that made them when it is a packaged one, not to WSL.
+if [ $windows = 1 ] && [ -z "${CARGO_TARGET_DIR:-}" ]; then
+    CARGO_TARGET_DIR="$(cygpath -m "$HOME")/.cache/DeckyKit-RS/target/$(cksum <<<"$PWD" | cut -d' ' -f1)"
+    export CARGO_TARGET_DIR
+fi
 
 cargo fmt --all -- --check >/dev/null || failed+=("cargo fmt (run: cargo fmt --all in $root)")
 cargo clippy --workspace --all-targets --locked -q --target $musl -- "${lints[@]}" || failed+=("clippy (Linux)")
 [ $windows = 1 ] && { cargo clippy --workspace --all-targets --locked -q -- "${lints[@]}" || failed+=("clippy (Windows)"); }
 
 # A result is needed: a test program that crashed prints none. <<<, not a pipe: with pipefail, grep -q closing the pipe
-# early would turn a failure in a long output into a pass.
-passed() { grep -E "test result|panicked" <<<"$1"; grep -q "test result: ok" <<<"$1" && ! grep -qE "test result: FAILED|panicked|^error(\[|:)" <<<"$1"; }
+# early would turn a failure in a long output into a pass. A panic is its own line: a compiler warning may say "panicked".
+panic="^thread '.* panicked at "
+passed() { grep -E "test result|$panic" <<<"$1"; grep -q "test result: ok" <<<"$1" && ! grep -qE "test result: FAILED|$panic|^error(\[|:)" <<<"$1"; }
 if [ $windows = 0 ]; then
     out=$(cargo test --workspace --locked 2>&1)
     passed "$out" || failed+=("tests (Linux)")

@@ -41,11 +41,14 @@
 - **Backend:** `net::spool` that fails or is cancelled answers once its file is closed, after a second at most when the disk
   hangs. Before, on Windows the file could still be in its folder for a moment.
 - **Checks:** Ayaneo3Companion is built and tested against every change here.
+- **Checks:** `check-rust.sh` on Windows builds in `%USERPROFILE%\.cache\DeckyKit-RS\target` unless `CARGO_TARGET_DIR`
+  names a folder. Under a folder with a low integrity label the tests could not write to the temp folder.
 
 ### 🐛 Fixed
 - **Backend:** a number with a long fraction in a JSON file is read exactly; its last digit could change before.
 - **Build:** `build-backend.sh` always builds in `backend/target`, also when `CARGO_TARGET_DIR` or a cargo config names another
   folder; before, an old program from `backend/target` could get into the package without an error.
+- **Checks:** a compiler warning with the word "panicked" in it no longer fails `check-rust.sh`.
 
 ## [0.5.0] - 2026-12-21
 
