@@ -3,7 +3,8 @@
 # of machine time. The scope is `files` (paths from the Rust workspace) or the code changed since the commit `since`.
 #
 # The run is named "<repo> <commit>"; each machine keeps caught.txt, missed.txt, timeout.txt and unviable.txt of its part
-# as the artifact mutants-<part>. A surviving mutant does not fail the run, a part that could not be tested does.
+# as the artifact mutants-<part>. Each part first runs the tests three times without a mutant, and a test may use 4 GiB of
+# memory at most (tools/mutants.sh). A surviving mutant does not fail the run, a part that could not be tested does.
 # Such a part alone is tested again, spread over many machines, with the same scope and `repeat`, e.g. 15/20.
 # Guarantees: every action pinned by commit SHA, cargo-mutants by SHA-256; the token can only read; no credentials kept
 # in the checkouts; the inputs are checked and reach the scripts as variables, never as part of a command.

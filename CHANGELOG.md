@@ -53,6 +53,9 @@
 - **Checks:** Ayaneo3Companion is built and tested against every change here.
 - **Checks:** `check-rust.sh` on Windows builds in `%USERPROFILE%\.cache\DeckyKit-RS\target` unless `CARGO_TARGET_DIR`
   names a folder. Under a folder with a low integrity label the tests could not write to the temp folder.
+- **Checks:** each machine of a mutation run first runs the tests three times without a mutant and ends when one fails, so a
+  test that fails now and then no longer counts mutants as caught. A test may use 4 GiB of memory at most, in every
+  repository.
 - **Checks:** comparisons with `tools/compare/diff.py` can run side by side. Each has a sandbox of its own at the same path,
   which needs user namespaces also for a case without `mounts`.
 
