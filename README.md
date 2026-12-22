@@ -37,8 +37,9 @@ Everything a plugin takes from here comes from one tag, so Cargo, npm and the wo
 | **Python** | 3.14, for the shim's tests and the plugin's RPC contract test |
 | **cargo-deny** | For the licence and source checks (CI runs it) |
 
-Not checked yet: `plugin-release.yml` has not made a release yet, and of the plugins built from a 0.2 or newer tag
-only FSR4Injector (0.4.0) has run on a console, a Legion Go 2. DeckyLS, DeckyVibranceHDR, FSR4Injector, DeckyReshade, DeckyEQ and SpotiDeck build from a tag.
+Not checked yet: `plugin-release.yml` has not made a release. Test builds of the plugins with a Rust backend have run on a
+Legion Go 2 (DeckyLS, DeckyVibranceHDR, DeckyEQ, FSR4Injector, DeckyBlackout) and an AYANEO 3 (Ayaneo3Companion); what was
+tested is in each plugin's guide. Between releases all nine plugins build from the branch `next`.
 
 ## Installation
 
