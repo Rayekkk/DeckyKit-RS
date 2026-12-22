@@ -37,6 +37,7 @@ const steamUse = (sleep: SteamSleepManager) => [
   SteamClient.Apps.SetAppLaunchOptions(1, ""),
   off(SteamClient.GameSessions.RegisterForAppLifetimeNotifications(n => n.bRunning)),
   off(SteamClient.System?.RegisterForOnResumeFromSuspend?.(() => undefined)),
+  off(SteamClient.User?.RegisterForResumeSuspendedGamesProgress?.(() => undefined)),
   off(sleep.RegisterForNotifyResumeFromSuspend?.(() => undefined)),
   off(sleep.RegisterForNotifyRequestSuspend?.(() => undefined)),
 ];

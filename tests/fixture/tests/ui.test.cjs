@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Guarantee tests of ui.tsx, about.tsx, curve.tsx and tabs.tsx (one test or more per guarantee in their headers), run by
-// shared/tests/test_build.py. The DOM side (real focus, pointer events in a browser) is covered by DeckyEQ's
+// tests/test_build.py. The DOM side (real focus, pointer events in a browser) is covered by DeckyEQ's
 // vitest suite (tests/App.test.tsx, editor.test.tsx, about.test.tsx), which runs these same files.
 const test = require('node:test');
 const assert = require('node:assert/strict');

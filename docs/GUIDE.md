@@ -47,7 +47,7 @@ deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "vX.Y.Z", ver
 | `dk::process` | Other programs with the system's libraries and a timeout, the user's session environment |
 | `dk::net` | (`net`) HTTPS with verified TLS (webpki roots), bounded in size and time, downloads with cancel |
 | `dk::update` | (`update`) The plugin's own update from GitHub releases into the user's Downloads, on the Stable or the Beta [channel](#update-channels) |
-| `dk::sys` | System calls without a safe interface (an amdgpu query); the only `unsafe` code |
+| `dk::sys` | System calls without a safe interface (an amdgpu query, a signal to a child when the plugin ends); the only `unsafe` code |
 | `dk::plugin` | The `dk-plugin` crate, re-exported |
 
 Also at the top: `dk::blocking` (work off the event loop, a panic as the error `dk::panicked()`), `dk::caught` and

@@ -772,7 +772,7 @@ mod posix {
         assert_eq!(mode(&folder), 0o700);
     }
 
-    /// Needs root: `--ignored owners` as root (shared/build/check-rust.sh).
+    /// Needs root: `--ignored owners` as root (build/check-rust.sh).
     #[test]
     #[ignore]
     fn owners_new_files_get_the_folders_owner_and_a_given_owner_wins() {

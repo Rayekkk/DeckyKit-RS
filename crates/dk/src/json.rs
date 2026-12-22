@@ -6,7 +6,7 @@
 //! - [`parse`] is `dk_fs.parse_json`: UTF-8 (a BOM allowed), no duplicate keys, no NaN/Infinity, at most
 //!   [`MAX_DEPTH`] levels; every refusal is a `Damaged` error. Keys keep their order.
 //! - [`dumps`] writes the text with `ensure_ascii=False` and optional `indent` (one line without it: `, ` and `: `).
-//!   Numbers use serde_json's number formatting (`2.0`, `1e-5`).
+//!   Numbers use serde_json's number formatting (`2.0`, `0.00001`).
 //!
 //! Deliberately not here (each a `shortcut:`, see the code): integers beyond 64 bits and lone surrogates (`"\ud800"`).
 

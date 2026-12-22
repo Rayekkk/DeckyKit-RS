@@ -297,7 +297,6 @@ fn copy_into(data: Content, file: &mut File) -> Result<(), Error> {
     Ok(())
 }
 
-/// Twelve hex digits nobody guesses (`secrets.token_hex(6)`).
 /// `secrets.token_hex(bytes)`: random hex digits for a temp name.
 pub fn token(bytes: usize) -> String {
     use std::hash::{BuildHasher, Hasher};

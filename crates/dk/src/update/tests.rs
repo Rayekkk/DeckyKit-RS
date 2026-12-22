@@ -1219,7 +1219,7 @@ mod root {
         .unwrap();
     }
 
-    /// Needs root: `--ignored owners` as root (shared/build/check-rust.sh).
+    /// Needs root: `--ignored owners` as root (build/check-rust.sh).
     #[test]
     #[ignore]
     fn owners_as_root_the_way_to_downloads_never_follows_a_link_and_the_zip_is_the_users() {

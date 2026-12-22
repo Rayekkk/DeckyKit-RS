@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 
-//! System calls the standard library has no safe interface for. This is the only `unsafe` code of DeckyKit's Rust
-//! (2f design, question 6): one reviewed block per call, each with a test, and a safe function around it.
+//! System calls the standard library has no safe interface for. This is the only `unsafe` code of DeckyKit's Rust:
+//! one reviewed block per call, each with a test, and a safe function around it.
 //!
 //! - [`amdgpu_info`]: `DRM_IOCTL_AMDGPU_INFO` on a render node, the query RADV (and FSR4Injector 1.x in Python)
 //!   makes to read the GPU's family and revision. It only reads; nothing is written to the GPU.
 //!
 //! - [`die_with_plugin`]: `PR_SET_PDEATHSIG` before a child's exec (`dk_process.spawn`), so a long-lived child (DeckyEQ's
 //!   PipeWire filter and its event monitor) gets SIGTERM when the plugin ends, even when it is killed outright.
-//!
-//! Deliberately not here yet (each comes with its first plugin): mmap (LegionGo2Companion's LED).
 
 use std::path::Path;
 

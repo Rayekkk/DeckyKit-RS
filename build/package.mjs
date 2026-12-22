@@ -337,8 +337,6 @@ export function spdxAllowed(expression, allow) {
   return value;
 }
 
-/** The standard text (licenses/<SPDX-ID>.txt beside this script) of every licence an SPDX expression names,
- * for a crate that ships no licence file; a name without a stored text fails the build. */
 /** The LICENSE file of a crate's repository (licenses/<host-owner-repo>.txt beside this script, copied verbatim from
  * the repository), for a crate that ships no licence file; "" when none is stored. It names the copyright holders,
  * which the standard texts leave as placeholders. */
@@ -348,6 +346,8 @@ export function repositoryLicence(repository, folder = join(dirname(fileURLToPat
   return /^[a-z0-9.-]+$/.test(key) && existsSync(file) ? readFileSync(file, "utf8").replace(/\r\n?/g, "\n").trimEnd() : "";
 }
 
+/** The standard text (licenses/<SPDX-ID>.txt beside this script) of every licence an SPDX expression names,
+ * for a crate that ships no licence file; a name without a stored text fails the build. */
 export function spdxTexts(expression, where, folder = join(dirname(fileURLToPath(import.meta.url)), "licenses")) {
   const ids = [...new Set(expression.replace(/[()/]/g, " ").split(/\s+/)
     .filter(id => id && !["AND", "OR", "WITH"].includes(id.toUpperCase())))];
@@ -394,7 +394,7 @@ export function rustLicences(repoRoot, manifest, cargo = (args, cwd) => execFile
   if (!cpus.length) return "";
   const backend = resolve(repoRoot, "backend");  // absolute: cargo runs inside it
   if (!existsSync(join(backend, "Cargo.toml"))) fail("plugin.json lists a Rust backend but backend/Cargo.toml is missing");
-  if (!existsSync(join(backend, "deny.toml"))) fail("backend/deny.toml is missing (copy plugin-files/backend/deny.toml from DeckyKit-RS)");
+  if (!existsSync(join(backend, "deny.toml"))) fail("backend/deny.toml is missing (copy deny.toml from DeckyKit-RS)");
   const licences = readFileSync(join(backend, "deny.toml"), "utf8").split(/^\[/m).find(s => s.startsWith("licenses]"));
   const allow = [.../^\s*allow\s*=\s*\[([^\]]*)\]/m.exec(licences ?? "")?.[1].matchAll(/"([^"]+)"/g) ?? []].map(m => m[1]);
   if (!allow.length) fail("backend/deny.toml has no [licenses] allow list");

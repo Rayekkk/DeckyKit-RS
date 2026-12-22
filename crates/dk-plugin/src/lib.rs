@@ -19,7 +19,7 @@
 //! ```
 //!
 //! The panel calls the methods with `callable` from `@decky/api`, as it would a Python backend. On DeckyReloaded the loader
-//! runs the program itself; on Decky Loader the plugin's `main.py` (`shim/main.py` of this crate) runs it and relays to it.
+//! runs the program itself; on Decky Loader the plugin's `main.py` (`shim/main.py` of this repository) runs it and relays to it.
 //! Everything runs on one thread, so handlers need not be `Send`.
 //!
 //! The protocol, one JSON object per line on the Unix socket `DRL_PLUGIN_SOCKET`:

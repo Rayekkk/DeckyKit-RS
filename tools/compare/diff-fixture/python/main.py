@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 #
-# diff.py's own test: a small backend in Python, and its port in rust-backend/src/bin/diff_fixture.rs.
+# diff.py's own test: a small backend in Python, and its port in crates/dk-plugin/examples/diff_fixture.rs.
 import json
 import os
 import subprocess

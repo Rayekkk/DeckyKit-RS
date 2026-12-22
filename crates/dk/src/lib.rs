@@ -10,11 +10,13 @@
 //! - [`args`]: a method's arguments as the types it names, with their defaults.
 //! - [`fs`]: atomic writes, JSON stores with `.last-good` and `.corrupt-*` copies (`dk_fs`).
 //!   [`fs::record::Record`] is the only way to put files into game folders.
-//! - [`mod@json`]: strict JSON reading and writing byte for byte as Python's `json` module writes it.
+//! - [`mod@json`]: strict JSON reading, and writing in the layout of Python's `json` module (numbers as serde_json
+//!   writes them).
 //! - [`process`]: other programs with the system's libraries and a timeout (`dk_process`).
 //! - `net` (feature `net`): HTTPS with verified TLS, bounded in size and time (`dk_net`), and plain requests.
 //! - `update` (feature `update`): the plugin's own update from GitHub to the user's Downloads (`dk_update`).
-//! - [`sys`]: system calls without a safe interface (an amdgpu query), the only `unsafe` code here.
+//! - [`sys`]: system calls without a safe interface (an amdgpu query, a signal to a child when the plugin ends), the
+//!   only `unsafe` code here.
 //! - `steam` (feature `steam`): Steam's files (KeyValues, libraries, installed apps, shortcuts).
 //! - [`time`]: UTC ISO dates.
 //! - `fs::fault` (feature `testing`, for tests only): failures injected into dk's writes.

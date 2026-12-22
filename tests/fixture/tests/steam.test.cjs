@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
-// Guarantee tests of steamInternals.ts (its header), run by shared/tests/test_build.py.
+// Guarantee tests of steamInternals.ts (its header), run by tests/test_build.py.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { harness, settle } = require('./frontend_harness.cjs');
