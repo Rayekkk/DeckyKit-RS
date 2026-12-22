@@ -16,6 +16,8 @@
 - **Backend:** constants for the names of dk's errors: `dk::INVALID`, `dk::process::TIMED_OUT` and `FAILED`,
   `dk::net::NET_ERROR`, `TOO_LARGE` and `MISMATCH`, and `dk::ENOENT` for `Error::errno`. These names have the values they
   had before, so code that compares them with a text still works.
+- **Backend:** `dk::net::NOT_SAVED`, how the message of a download that could not be written to the disk starts. The error's
+  kind and text are as before.
 - **Backend:** `dk::Error::other`, an error with only a text, `dk::panicked`, the error of a task that panicked, and
   `dk::rpc::UNEXPECTED`.
 - **Backend:** `dk::caught` runs work that may borrow and gives its panic as the error `dk::panicked()`, so the code after

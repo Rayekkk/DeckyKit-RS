@@ -881,10 +881,11 @@ fn a_large_download_leaves_the_runtime_free() {
         let e = download(&url, &dir.join("big.bin/x"), None, &big, None)
             .await
             .unwrap_err();
-        assert!(
-            e.message.starts_with("the file could not be saved"),
-            "{}",
-            e.message
+        assert!(e.message.starts_with(NOT_SAVED), "{}", e.message);
+        // plugins compare the kind and show the text
+        assert_eq!(
+            (e.kind, NOT_SAVED),
+            ("NetError", "the file could not be saved")
         );
     });
 }

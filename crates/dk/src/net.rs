@@ -72,6 +72,9 @@ pub const NET_ERROR: &str = "NetError";
 pub const TOO_LARGE: &str = "TooLarge";
 /// The kind of the error for a file with another SHA-256 than expected.
 pub const MISMATCH: &str = "Mismatch";
+/// How the message of a [`NetError`] starts when the body could not be written to the disk. Its kind is [`NET_ERROR`],
+/// as before this name.
+pub const NOT_SAVED: &str = "the file could not be saved";
 
 /// A request that failed or was refused.
 #[derive(Clone, Debug, PartialEq)]
@@ -939,10 +942,7 @@ pub async fn get(
 
 /// A local file error as a `NetError`, without its path (`dk_net._disk`).
 fn disk(e: std::io::Error) -> NetError {
-    NetError::new(format!(
-        "the file could not be saved ({})",
-        Error::from(e).shown()
-    ))
+    NetError::new(format!("{NOT_SAVED} ({})", Error::from(e).shown()))
 }
 
 /// Waits for the writer of a failed or cancelled [`spool`]: with it the file is closed, on Windows also gone from its
@@ -983,7 +983,7 @@ pub async fn spool(
         done += chunk.len() as u64;
         if sender.send(chunk).await.is_err() {
             stopped = true;
-            return Err(NetError::new("the file could not be saved"));
+            return Err(NetError::new(NOT_SAVED));
         }
         if let Some(progress) = progress {
             progress(done);
@@ -1046,7 +1046,7 @@ pub async fn download(
     };
     saved
         .map(|_| ())
-        .map_err(|e| NetError::new(format!("the file could not be saved ({})", e.shown())))
+        .map_err(|e| NetError::new(format!("{NOT_SAVED} ({})", e.shown())))
 }
 
 /// A file with no name in `folder` (else the temp folder): `O_TMPFILE`, or a fresh name removed at once.
