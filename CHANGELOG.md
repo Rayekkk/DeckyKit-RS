@@ -10,6 +10,8 @@
   `.rpc(&rpc, "set_on", &["on"], &[], |(on,): (bool,)| …)`: any type `serde` reads, defaults as before. A wrong type or number
   of arguments is one error, `dk::args::BAD_ARGUMENTS`; the log says which argument, never its value, and the method does not
   run. `Methods` with `|[on]|` and JSON values works as before; a file imports one of the two.
+- **Backend:** `dk::rpc::on` gives every call its own handle on the plugin's service, so a method is registered by its name:
+  `.rpc(&rpc, "set_on", &["on"], &[], on(&lamp, Lamp::set_on))`, with `async fn set_on(self: Rc<Self>, (on,): (bool,))`.
 - **Backend:** `Boundary::handler`, for a table of calls: a method there may take `Vec<Value>`.
 - **Backend:** constants for the names of dk's errors: `dk::INVALID`, `dk::process::TIMED_OUT` and `FAILED`,
   `dk::net::NET_ERROR`, `TOO_LARGE` and `MISMATCH`, and `dk::ENOENT` for `Error::errno`. These names have the values they

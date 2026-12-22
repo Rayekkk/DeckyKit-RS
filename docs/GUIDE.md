@@ -55,15 +55,16 @@ and `dk::user_home` (never empty or relative).
 
 ### Methods and errors
 
-A method names its arguments in two lists, the required ones and the optional ones with their defaults, and takes them all
-as one tuple of the types it works with:
+The panel's methods are methods of one service. Each names its arguments in two lists, the required ones and the optional
+ones with their defaults, and takes them all as one tuple of the types it works with. `dk::rpc::on` gives every call its
+own handle on the service:
 
 ```rust
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use dk::plugin::Plugin;
-use dk::rpc::{Boundary, TypedMethods, UNEXPECTED, ok};
+use dk::rpc::{Boundary, TypedMethods, UNEXPECTED, ok, on};
 use dk::{Error, Value, json};
 
 /// The error when another program holds the fan.
@@ -75,7 +76,14 @@ struct Fan {
 }
 
 impl Fan {
-    async fn save(&self, name: String, percent: u8, note: Option<String>) -> Result<Value, Error> {
+    async fn count_curves(self: Rc<Self>, (): ()) -> Result<Value, Error> {
+        Ok(ok(Some(json!(self.curves.borrow().len()))))
+    }
+
+    async fn save_curve(
+        self: Rc<Self>,
+        (name, percent, note): (String, u8, Option<String>),
+    ) -> Result<Value, Error> {
         if percent > 100 {
             return Err(Error::refusal("Choose a speed from 0 to 100 %.")); // shown to the user as it is
         }
@@ -97,27 +105,20 @@ impl Fan {
     }
 }
 
-fn plugin(fan: Rc<Fan>) -> Plugin {
+fn plugin(fan: &Rc<Fan>) -> Plugin {
     let rpc = Boundary::new(None);
-    let count = fan.clone();
     Plugin::new()
-        .rpc(&rpc, "count_curves", &[], &[], move |()| {
-            let count = count.curves.borrow().len();
-            async move { Ok(ok(Some(json!(count)))) }
-        })
+        .rpc(&rpc, "count_curves", &[], &[], on(fan, Fan::count_curves))
         .rpc(
             &rpc,
             "save_curve",
             &["name", "percent"],
             &[("note", json!(null))],
-            move |(name, percent, note): (String, u8, Option<String>)| {
-                let fan = fan.clone();
-                async move { fan.save(name, percent, note).await }
-            },
+            on(fan, Fan::save_curve),
         )
 }
 
-let plugin = plugin(Rc::default());
+let plugin = plugin(&Rc::default());
 let saved = plugin.call("save_curve", vec![json!("Quiet"), json!(40)]).unwrap();
 assert_eq!(saved["state"], json!({ "name": "Quiet", "percent": 40, "note": null }));
 let refused = plugin.call("save_curve", vec![json!("Quiet"), json!(101)]).unwrap();
@@ -129,8 +130,9 @@ for args in [vec![json!("Quiet"), json!("40")], vec![json!("Quiet")], vec![json!
 assert_eq!(plugin.call("count_curves", vec![]).unwrap()["state"], 1);
 ```
 
-- One argument is `|(on,): (bool,)|`, none `|()|`. A type is anything `serde` reads, also a struct with
-  `#[derive(serde::Deserialize)]`, for which the plugin's `Cargo.toml` needs
+- One argument is `(on,): (bool,)`, none `(): ()`. A method takes `self: Rc<Self>`, not `&self`: a call may outlive the
+  place that started it. A closure does as well, `on(&fan, |fan, (percent,): (u8,)| async move { … })`. A type is
+  anything `serde` reads, also a struct with `#[derive(serde::Deserialize)]`, for which the plugin's `Cargo.toml` needs
   `serde = { version = "1", features = ["derive"] }`. `Option<T>` takes `null`, which is what the panel's `undefined`
   becomes. A number with a fraction, below zero or too large does not fit `u8`.
 - A default must fit its type too, `json!(null)` only an `Option`: otherwise every call that leaves the argument out fails.

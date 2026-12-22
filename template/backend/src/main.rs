@@ -8,37 +8,55 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use dk::fs::{Json, load_settings, write_json};
-use dk::json;
 use dk::plugin::{Plugin, warn};
-use dk::rpc::{Boundary, Ready, TypedMethods, ok};
+use dk::rpc::{Boundary, Ready, TypedMethods, ok, on};
+use dk::{Error, Value, json};
+
+struct Backend {
+    on: Cell<bool>,
+    path: PathBuf,
+}
+
+impl Backend {
+    /// A damaged file is kept aside by dk::fs and the defaults used.
+    fn load(&self) {
+        let defaults = json!({ "on": false });
+        let saved = load_settings(&self.path, defaults.as_object().expect("an object"));
+        if !saved.detail.is_empty() {
+            warn!("settings: {}", saved.detail);
+        }
+        self.on.set(saved.value["on"] == true);
+    }
+
+    async fn get_state(self: Rc<Self>, (): ()) -> Result<Value, Error> {
+        Ok(ok(Some(json!({ "on": self.on.get() }))))
+    }
+
+    async fn set_on(self: Rc<Self>, (value,): (bool,)) -> Result<Value, Error> {
+        write_json(&self.path, &json!({ "on": value }), &Json::default())?;
+        self.on.set(value);
+        Ok(ok(Some(json!({ "on": value }))))
+    }
+}
 
 fn plugin(path: PathBuf, ready: Ready) -> Plugin {
     let rpc = Boundary::new(Some(ready.clone()));
-    let on = Rc::new(Cell::new(false));
-    let (get, set, boot) = (on.clone(), on.clone(), on);
-    let (save, load) = (path.clone(), path);
+    let backend = Rc::new(Backend {
+        on: Cell::new(false),
+        path,
+    });
     Plugin::new()
-        .rpc(&rpc, "get_state", &[], &[], move |()| {
-            let on = get.get();
-            async move { Ok(ok(Some(json!({ "on": on })))) }
-        })
-        .rpc(&rpc, "set_on", &["on"], &[], move |(value,): (bool,)| {
-            let (on, path) = (set.clone(), save.clone());
-            async move {
-                write_json(&path, &json!({ "on": value }), &Json::default())?;
-                on.set(value);
-                Ok(ok(Some(json!({ "on": value }))))
-            }
-        })
+        .rpc(
+            &rpc,
+            "get_state",
+            &[],
+            &[],
+            on(&backend, Backend::get_state),
+        )
+        .rpc(&rpc, "set_on", &["on"], &[], on(&backend, Backend::set_on))
         .on_main(move || async move {
-            // a damaged file is kept aside by dk::fs and the defaults used; calls answer either way
-            let defaults = json!({ "on": false });
-            let saved = load_settings(&load, defaults.as_object().expect("an object"));
-            if !saved.detail.is_empty() {
-                warn!("settings: {}", saved.detail);
-            }
-            boot.set(saved.value["on"] == true);
-            ready.set();
+            backend.load();
+            ready.set(); // calls answer either way
         })
 }
 

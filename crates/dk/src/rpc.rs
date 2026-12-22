@@ -365,6 +365,17 @@ fn text(value: &Value) -> String {
     }
 }
 
+/// A method of `service` for [`TypedMethods::rpc`]: every call gets a handle of its own.
+/// `.rpc(&rpc, "set_on", &["on"], &[], on(&lamp, Lamp::set_on))` with
+/// `async fn set_on(self: Rc<Self>, (on,): (bool,)) -> Result<Value, Error>`; a method without arguments takes `(): ()`.
+pub fn on<S, A, F, Fut>(service: &Rc<S>, method: F) -> impl Fn(A) -> Fut + use<S, A, F, Fut>
+where
+    F: Fn(Rc<S>, A) -> Fut,
+{
+    let service = service.clone();
+    move |args| method(service.clone(), args)
+}
+
 /// `Plugin::new().rpc(&boundary, "name", &["arg"], &[("opt", json!(1))], |(arg, opt): (String, u32)| async move { ... })`.
 pub trait TypedMethods: Sized {
     /// A method of the panel behind `boundary`: the names of its arguments, the defaults of the optional ones, and the
@@ -442,10 +453,10 @@ impl Methods for dk_plugin::Plugin {
 
 #[cfg(test)]
 mod tests {
-    use super::{Boundary, Ready, STARTING, TypedMethods, UNEXPECTED, fail, ok, with};
+    use super::{Boundary, Ready, STARTING, TypedMethods, UNEXPECTED, fail, ok, on, with};
     use crate::Error;
     use dk_plugin::Plugin;
-    use serde_json::json;
+    use serde_json::{Value, json};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use std::time::Duration;
@@ -570,6 +581,54 @@ mod tests {
             assert_eq!(logged, ("ERROR".into(), line));
         }
         assert_eq!(runs.get(), 1, "a refused call does not run the method");
+    }
+
+    #[test]
+    fn methods_of_one_service_share_it_and_name_their_types_themselves() {
+        #[derive(Default)]
+        struct Names(RefCell<Vec<String>>);
+        impl Names {
+            async fn add(self: Rc<Self>, (name, times): (String, usize)) -> Result<Value, Error> {
+                tokio::task::yield_now().await; // the handle lives as long as the call
+                self.0.borrow_mut().extend(vec![name; times]);
+                Ok(ok(None))
+            }
+            async fn list(self: Rc<Self>, (): ()) -> Result<Value, Error> {
+                Ok(ok(Some(json!(*self.0.borrow()))))
+            }
+        }
+        let names = Rc::new(Names::default());
+        let rpc = Boundary::new(None);
+        let plugin = Plugin::new()
+            .rpc(
+                &rpc,
+                "add",
+                &["name"],
+                &[("times", json!(1))],
+                on(&names, Names::add),
+            )
+            .rpc(&rpc, "list", &[], &[], on(&names, Names::list))
+            .rpc(
+                &rpc,
+                "count",
+                &[],
+                &[],
+                on(&names, |names, ()| async move {
+                    Ok(ok(Some(json!(names.0.borrow().len()))))
+                }),
+            );
+        drop(names);
+        plugin.call("add", vec![json!("a"), json!(2)]).unwrap();
+        plugin.call("add", vec![json!("b")]).unwrap();
+        assert_eq!(
+            plugin.call("list", vec![]).unwrap(),
+            ok(Some(json!(["a", "a", "b"])))
+        );
+        assert_eq!(plugin.call("count", vec![]).unwrap(), ok(Some(json!(3))));
+        assert_eq!(
+            plugin.call("add", vec![json!("c"), json!("2")]).unwrap(),
+            fail(UNEXPECTED, None)
+        );
     }
 
     #[test]
