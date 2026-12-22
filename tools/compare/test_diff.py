@@ -67,24 +67,30 @@ def need_namespaces(test):
 @unittest.skipUnless(sys.platform == "linux", "Linux only")
 class Sandbox(unittest.TestCase):
     RUN = """
-import sys
+import subprocess, sys, time
 sys.path.insert(0, sys.argv[1])
 import diff
 from pathlib import Path
 diff.prepare({"name": "x"}, Path("."))
 (diff.SANDBOX / sys.argv[2]).touch()
+gone = int(subprocess.run(["sh", "-c", "sleep 0.1 >&- & echo $!"], capture_output=True, text=True).stdout)
 print("ready", flush=True)
 sys.stdin.readline()
-print(sorted(p.name for p in diff.SANDBOX.iterdir() if p.is_file()), flush=True)
+time.sleep(0.3)
+files = sorted(p.name for p in diff.SANDBOX.iterdir() if p.is_file())
+runs = {p.read_bytes().split(b"\\0")[-2].decode() for p in Path("/proc").glob("[0-9]*/cmdline") if b"diff.prepare" in p.read_bytes()}
+print(files, sorted(runs), Path(f"/proc/{gone}").exists(), flush=True)
+sys.exit(3)
 """
 
-    def test_runs_side_by_side_have_their_own_files_at_the_same_path(self):
+    def test_runs_side_by_side_have_their_own_files_and_processes(self):
         need_namespaces(self)
         runs = [subprocess.Popen([sys.executable, "-I", "-c", self.RUN, str(HERE), name], stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, text=True) for name in ("a", "b")]
         for run in runs:
             self.assertEqual(run.stdout.readline(), "ready\n")
-        self.assertEqual([run.communicate("\n")[0] for run in runs], ["['a']\n", "['b']\n"])
+        self.assertEqual([(run.communicate("\n")[0], run.returncode) for run in runs],
+                         [("['a'] ['a'] False\n", 3), ("['b'] ['b'] False\n", 3)])
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux only")

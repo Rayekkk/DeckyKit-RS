@@ -56,8 +56,8 @@
 - **Checks:** each machine of a mutation run first runs the tests three times without a mutant and ends when one fails, so a
   test that fails now and then no longer counts mutants as caught. A test may use 4 GiB of memory at most, in every
   repository.
-- **Checks:** comparisons with `tools/compare/diff.py` can run side by side. Each has a sandbox of its own at the same path,
-  which needs user namespaces also for a case without `mounts`.
+- **Checks:** comparisons with `tools/compare/diff.py` can run side by side. Each has a sandbox of its own at the same path
+  and sees only its own processes, which needs user namespaces also for a case without `mounts`.
 
 ### 🐛 Fixed
 - **Backend:** a number with a long fraction in a JSON file is read exactly; its last digit could change before.

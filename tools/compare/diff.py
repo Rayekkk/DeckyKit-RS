@@ -18,14 +18,14 @@ Linux only, Python 3.14, as a normal user. A case (paths are relative to the cas
                {"lifecycle": "unload"}, {"lifecycle": "uninstall"}, {"sleep": 0.2}]}
 
 The backend starts (migration, then main) before the first step and stops after the last. Each side runs in the same
-sandbox path, one after the other, so paths need no rewriting: /tmp/drl-diff-<uid>, which only this run sees (own_sandbox),
-so runs side by side do not disturb each other. With mounts, a user and mount namespace binds the copies
-(no code for tests in the backend), and the backend still runs as the user; "root": true leaves it root in there.
+sandbox path, one after the other, so paths need no rewriting: /tmp/drl-diff-<uid>. Only this run sees what is there, and
+only its own processes in /proc (own_sandbox), so runs side by side do not disturb each other. With mounts, a user
+and mount namespace binds the copies (no code for tests in the backend), and the backend still runs as the user; "root":
+true leaves it root in there.
 Compared: each step's answers, all events in order, every file in the sandbox (bytes, mode), every program run.
 """
 
 import argparse
-import atexit
 import ctypes
 import hashlib
 import json
@@ -33,6 +33,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -43,11 +44,13 @@ SIDE = HERE / "diff_side.py"
 # Always the same path, because cases name it in their files. What is there belongs to the run: see own_sandbox.
 SANDBOX = Path(tempfile.gettempdir()) / f"drl-diff-{os.getuid()}"
 MS_BIND = 4096
+PR_SET_PDEATHSIG = 1
 owned = False
 
 
 def own_sandbox(keep: bool = False) -> None:
-    """Puts a new folder of this run over SANDBOX, in a mount namespace of this process and the programs it starts."""
+    """Puts a new folder of this run over SANDBOX and gives the run a /proc of its own, in namespaces of its own. The run
+    goes on in a new process; this one waits for it, removes the folder and ends with its exit code."""
     global owned
     if owned:
         return
@@ -55,20 +58,44 @@ def own_sandbox(keep: bool = False) -> None:
     folder = tempfile.mkdtemp(prefix="drl-diff-run-")
     if keep:
         print(f"the Rust side's sandbox stays in {folder}", file=sys.stderr)
-    else:
-        atexit.register(shutil.rmtree, folder, ignore_errors=True)
     SANDBOX.mkdir(exist_ok=True)
+    libc = ctypes.CDLL(None, use_errno=True)
     try:
-        os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+        os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS | os.CLONE_NEWPID)
         Path("/proc/self/setgroups").write_text("deny")
         Path("/proc/self/uid_map").write_text(f"{uid} {uid} 1")
         Path("/proc/self/gid_map").write_text(f"{gid} {gid} 1")
         # not the program `mount`: a program started as a normal user loses the right to mount
-        if ctypes.CDLL(None, use_errno=True).mount(os.fsencode(folder), os.fsencode(SANDBOX), None, MS_BIND, None) != 0:
+        if libc.mount(os.fsencode(folder), os.fsencode(SANDBOX), None, MS_BIND, None) != 0:
             raise OSError(ctypes.get_errno(), "mount")
     except OSError as e:
+        shutil.rmtree(folder, ignore_errors=True)
         sys.exit(f"no sandbox of its own for this run, it needs user namespaces: {e}")
+    sys.stdout.flush()  # else each process writes what is buffered now
+    sys.stderr.flush()
+    if init := os.fork():
+        code = wait_for(init)
+        if not keep:
+            shutil.rmtree(folder, ignore_errors=True)
+        os._exit(code)
+    libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL)  # whoever kills the run ends all of it
+    # The first process of the namespace only reaps what others leave, as init does: a backend asks whether a process is
+    # gone, and a zombie is not. When it ends, the kernel ends the rest.
+    if run := os.fork():
+        os._exit(wait_for(run))
+    if libc.mount(b"proc", b"/proc", b"proc", 0, None) != 0:
+        sys.exit(f"no /proc of its own for this run: {os.strerror(ctypes.get_errno())}")
     owned = True
+
+
+def wait_for(child: int) -> int:
+    """The exit code of `child`, once it ends; the others that end before it are reaped."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is for the run
+    while True:
+        pid, status = os.wait()
+        if pid == child:
+            code = os.waitstatus_to_exitcode(status)
+            return code if code >= 0 else 128 - code
 
 
 def fake_program(path: Path, spec: dict) -> None:
