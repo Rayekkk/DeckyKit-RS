@@ -272,6 +272,36 @@ fn it_keeps_a_log_of_its_own_and_the_four_before() {
     assert!(!text.contains("a mistake in on_main"), "{text}");
 }
 
+/// The time now in `zone`, from `date` itself.
+fn date(zone: &str) -> String {
+    let mut date = Command::new("date");
+    let out = date.env("TZ", zone).arg("+%Y-%m-%d %H:%M:%S").output();
+    let text = String::from_utf8(out.unwrap().stdout).unwrap();
+    text.trim().to_owned()
+}
+
+#[test]
+fn the_log_has_the_local_time_in_its_name_and_lines() {
+    for zone in ["IST-5:30", "NST3:30"] {
+        let place = Place::new("time");
+        let before = date(zone);
+        let env = [LOADER, &[("TZ", zone)]].concat();
+        let backend = Backend::start(&place.0, "a.sock", &env);
+        let mut calls = backend.connect();
+        assert_eq!(calls.call("fail", &json!([]))["res"], "it failed");
+        let after = date(zone);
+        let mut logs = std::fs::read_dir(place.0.join("logs")).unwrap();
+        let log = logs.next().unwrap().unwrap();
+        let name = log.file_name().into_string().unwrap();
+        let started = name.strip_suffix(".log").unwrap().replace('.', ":");
+        assert!(before <= started && started <= after, "{zone}: {name}");
+        let text = std::fs::read_to_string(log.path()).unwrap();
+        let line = text.lines().find(|l| l.contains("it failed")).unwrap();
+        let (time, _) = line[1..].split_once(',').unwrap();
+        assert!(*before <= *time && *time <= *after, "{zone}: {line}");
+    }
+}
+
 /// How many lines of the log give the place of a panic in the example. Built on Windows, its path has backslashes.
 fn panics(log: &str) -> usize {
     let log = log.replace('\\', "/");

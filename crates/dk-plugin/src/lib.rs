@@ -678,10 +678,14 @@ fn log_file() -> &'static Mutex<Option<std::fs::File>> {
         for (_, old) in logs.into_iter().skip(4) {
             let _ = std::fs::remove_file(old);
         }
-        let (y, mo, d, h, mi, s, _) = local_now();
-        let name = format!("{y}-{mo:02}-{d:02} {h:02}.{mi:02}.{s:02}.log");
-        Mutex::new(append(&dir.join(name)).ok())
+        Mutex::new(append(&dir.join(log_name(&local_now()))).ok())
     })
+}
+
+/// The file name of a log started at `time` (as [`stamp`] gives it): `2026-12-13 02.35.12.log`.
+fn log_name(time: &str) -> String {
+    let seconds = time.split_once(',').map_or(time, |(seconds, _)| seconds);
+    format!("{}.log", seconds.replace(':', "."))
 }
 
 /// Opens a log to add to; never through a link, as a root backend writes in the user's folder.
@@ -699,27 +703,36 @@ fn utc_offset() -> i64 {
     static OFFSET: OnceLock<i64> = OnceLock::new();
     *OFFSET.get_or_init(|| {
         let out = std::process::Command::new("date").arg("+%z").output();
-        let zone = out
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-            .unwrap_or_default();
-        let digits: String = zone.chars().filter(char::is_ascii_digit).collect();
-        let part = |range: std::ops::Range<usize>| {
-            digits
-                .get(range)
-                .and_then(|p| p.parse::<i64>().ok())
-                .unwrap_or(0)
-        };
-        let sign = if zone.starts_with('-') { -1 } else { 1 };
-        sign * (part(0..2) * 3600 + part(2..4) * 60)
+        out.map(|o| parse_offset(&String::from_utf8_lossy(&o.stdout)))
+            .unwrap_or(0)
     })
 }
 
-/// The local time: year, month, day, hour, minute, second, millisecond.
-fn local_now() -> (i64, i64, i64, i64, i64, i64, u32) {
+/// Seconds east of UTC of what `date +%z` prints, as `+0530`; a part that is missing counts as 0.
+fn parse_offset(zone: &str) -> i64 {
+    let zone = zone.trim();
+    let digits: String = zone.chars().filter(char::is_ascii_digit).collect();
+    let part = |range: std::ops::Range<usize>| {
+        digits
+            .get(range)
+            .and_then(|p| p.parse::<i64>().ok())
+            .unwrap_or(0)
+    };
+    let sign = if zone.starts_with('-') { -1 } else { 1 };
+    sign * (part(0..2) * 3600 + part(2..4) * 60)
+}
+
+/// The [`stamp`] of now in the local time.
+fn local_now() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
-    let secs = i64::try_from(now.as_secs()).unwrap_or(0) + utc_offset();
+    stamp(now, utc_offset())
+}
+
+/// `2026-12-13 02:35:12,345` of the time since 1970-01-01 UTC, `offset` seconds east of UTC.
+fn stamp(since_1970: std::time::Duration, offset: i64) -> String {
+    let secs = i64::try_from(since_1970.as_secs()).unwrap_or(0) + offset;
     let (days, rest) = (secs.div_euclid(86400), secs.rem_euclid(86400));
     // the civil date from days since 1970-01-01 (Howard Hinnant's algorithm)
     let z = days + 719_468;
@@ -731,14 +744,12 @@ fn local_now() -> (i64, i64, i64, i64, i64, i64, u32) {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    (
-        year,
-        month,
-        day,
+    format!(
+        "{year}-{month:02}-{day:02} {:02}:{:02}:{:02},{:03}",
         rest / 3600,
         rest % 3600 / 60,
         rest % 60,
-        now.subsec_millis(),
+        since_1970.subsec_millis()
     )
 }
 
@@ -778,16 +789,13 @@ impl std::fmt::Display for Level {
 /// dk_plugin::log(dk_plugin::Level::Warning, "the fan is at 100 %");
 /// ```
 pub fn log(level: Level, message: &str) {
-    let (y, mo, d, h, mi, s, ms) = local_now();
+    let time = local_now();
     if let Some(file) = log_file()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_mut()
     {
-        let _ = writeln!(
-            file,
-            "[{y}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02},{ms:03}][{level}]: {message}"
-        );
+        let _ = writeln!(file, "[{time}][{level}]: {message}");
     }
     // eprintln! panics when stderr fails; the tests keep it, as libtest captures only the print macros
     #[cfg(not(test))]
@@ -1080,5 +1088,78 @@ mod tests {
         let (plugin, _) = plugin();
         assert_eq!(plugin.call("add", vec![json!(1), json!(2)]), Ok(json!(3)));
         assert!(plugin.call("nothing", vec![]).is_err());
+    }
+
+    #[test]
+    fn the_offset_of_what_date_prints() {
+        for (zone, offset) in [
+            ("+0000\n", 0),
+            ("+0100\n", 3600),
+            ("+0530\n", 19_800),
+            ("+1245\n", 45_900),
+            ("-0330\n", -12_600),
+            ("-1100\n", -39_600),
+            ("-0045", -2_700),
+            ("", 0),
+            ("\n", 0),
+            ("%z\n", 0),
+            ("-", 0),
+            ("CET", 0),
+        ] {
+            assert_eq!(parse_offset(zone), offset, "{zone:?}");
+        }
+    }
+
+    /// The expected times are from Python's `datetime`.
+    #[test]
+    fn the_local_time_of_a_moment() {
+        for (secs, millis, offset, expected) in [
+            (0, 0, 0, "1970-01-01 00:00:00,000"),
+            (0, 7, -12_600, "1969-12-31 20:30:00,007"),
+            (946_684_799, 999, 0, "1999-12-31 23:59:59,999"),
+            (946_684_800, 0, 0, "2000-01-01 00:00:00,000"),
+            // 2000 is a leap year
+            (951_782_399, 0, 0, "2000-02-28 23:59:59,000"),
+            (951_827_696, 45, 0, "2000-02-29 12:34:56,045"),
+            (951_868_800, 0, 0, "2000-03-01 00:00:00,000"),
+            (1_709_251_199, 0, 0, "2024-02-29 23:59:59,000"),
+            (1_709_251_200, 0, 0, "2024-03-01 00:00:00,000"),
+            (1_740_787_199, 0, 0, "2025-02-28 23:59:59,000"),
+            (1_740_787_200, 0, 0, "2025-03-01 00:00:00,000"),
+            // 2100 is not
+            (4_107_542_399, 0, 0, "2100-02-28 23:59:59,000"),
+            (4_107_542_400, 0, 0, "2100-03-01 00:00:00,000"),
+            (1_798_761_599, 0, 0, "2026-12-31 23:59:59,000"),
+            (1_798_761_600, 0, 0, "2027-01-01 00:00:00,000"),
+            // the offset moves the day
+            (1_798_747_200, 120, 19_800, "2027-01-01 01:30:00,120"),
+            (1_798_767_909, 5, -12_600, "2026-12-31 22:15:09,005"),
+            (1_709_161_800, 0, 3_600, "2024-02-29 00:10:00,000"),
+            (1_709_251_200, 0, -18_000, "2024-02-29 19:00:00,000"),
+            // the last day of each month
+            (1_769_843_287, 1, 7_200, "2026-01-31 09:08:07,001"),
+            (1_772_262_487, 2, 7_200, "2026-02-28 09:08:07,002"),
+            (1_774_940_887, 3, 7_200, "2026-03-31 09:08:07,003"),
+            (1_777_532_887, 4, 7_200, "2026-04-30 09:08:07,004"),
+            (1_780_211_287, 5, 7_200, "2026-05-31 09:08:07,005"),
+            (1_782_803_287, 6, 7_200, "2026-06-30 09:08:07,006"),
+            (1_785_481_687, 7, 7_200, "2026-07-31 09:08:07,007"),
+            (1_788_160_087, 8, 7_200, "2026-08-31 09:08:07,008"),
+            (1_790_752_087, 9, 7_200, "2026-09-30 09:08:07,009"),
+            (1_793_430_487, 10, 7_200, "2026-10-31 09:08:07,010"),
+            (1_796_022_487, 11, 7_200, "2026-11-30 09:08:07,011"),
+            (1_798_700_887, 12, 7_200, "2026-12-31 09:08:07,012"),
+        ] {
+            let since_1970 = std::time::Duration::new(secs, millis * 1_000_000);
+            assert_eq!(stamp(since_1970, offset), expected, "{secs} {offset}");
+        }
+    }
+
+    #[test]
+    fn a_log_is_named_after_its_start() {
+        assert_eq!(
+            log_name("2026-01-02 03:04:05,006"),
+            "2026-01-02 03.04.05.log"
+        );
     }
 }
