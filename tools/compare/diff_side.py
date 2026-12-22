@@ -13,6 +13,7 @@ import itertools
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -132,6 +133,7 @@ class Rust:
             self.process.kill()
             raise RuntimeError("the backend did not end within 15 s of the close")
         await asyncio.gather(self.reader, return_exceptions=True)
+        shutil.rmtree(os.path.dirname(self.socket), ignore_errors=True)
 
 
 async def run_step(side, step):

@@ -16,6 +16,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+REQUIRED = os.environ.get("DK_REQUIRE_RUST_BACKEND")
 sys.path.insert(0, str(HERE))
 from diff import compare  # noqa: E402
 
@@ -55,17 +56,43 @@ class Compare(unittest.TestCase):
         self.assertEqual(compare(self.CASE, a, b), [])
 
 
+def need_namespaces(test):
+    if os.geteuid() == 0:
+        test.skipTest("diff.py runs as a normal user")
+    probe = subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "true"], capture_output=True)
+    if probe.returncode != 0:
+        (test.fail if REQUIRED else test.skipTest)(f"no user namespaces: {probe.stderr.decode().strip()}")
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux only")
+class Sandbox(unittest.TestCase):
+    RUN = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import diff
+from pathlib import Path
+diff.prepare({"name": "x"}, Path("."))
+(diff.SANDBOX / sys.argv[2]).touch()
+print("ready", flush=True)
+sys.stdin.readline()
+print(sorted(p.name for p in diff.SANDBOX.iterdir() if p.is_file()), flush=True)
+"""
+
+    def test_runs_side_by_side_have_their_own_files_at_the_same_path(self):
+        need_namespaces(self)
+        runs = [subprocess.Popen([sys.executable, "-I", "-c", self.RUN, str(HERE), name], stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, text=True) for name in ("a", "b")]
+        for run in runs:
+            self.assertEqual(run.stdout.readline(), "ready\n")
+        self.assertEqual([run.communicate("\n")[0] for run in runs], ["['a']\n", "['b']\n"])
+
+
 @unittest.skipUnless(sys.platform == "linux", "Linux only")
 class Run(unittest.TestCase):
     def setUp(self):
-        required = os.environ.get("DK_REQUIRE_RUST_BACKEND")
-        if os.geteuid() == 0:
-            self.skipTest("diff.py runs as a normal user")
+        need_namespaces(self)
         if not BINARY.exists():
-            (self.fail if required else self.skipTest)(f"not built: {BINARY}")
-        probe = subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "true"], capture_output=True)
-        if probe.returncode != 0:
-            (self.fail if required else self.skipTest)(f"no user namespaces: {probe.stderr.decode().strip()}")
+            (self.fail if REQUIRED else self.skipTest)(f"not built: {BINARY}")
 
     def diff(self, case):
         out = FIXTURE / f".{case}.report.json"

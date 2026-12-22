@@ -53,6 +53,8 @@
 - **Checks:** Ayaneo3Companion is built and tested against every change here.
 - **Checks:** `check-rust.sh` on Windows builds in `%USERPROFILE%\.cache\DeckyKit-RS\target` unless `CARGO_TARGET_DIR`
   names a folder. Under a folder with a low integrity label the tests could not write to the temp folder.
+- **Checks:** comparisons with `tools/compare/diff.py` can run side by side. Each has a sandbox of its own at the same path,
+  which needs user namespaces also for a case without `mounts`.
 
 ### 🐛 Fixed
 - **Backend:** a number with a long fraction in a JSON file is read exactly; its last digit could change before.

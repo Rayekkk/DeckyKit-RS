@@ -18,12 +18,15 @@ Linux only, Python 3.14, as a normal user. A case (paths are relative to the cas
                {"lifecycle": "unload"}, {"lifecycle": "uninstall"}, {"sleep": 0.2}]}
 
 The backend starts (migration, then main) before the first step and stops after the last. Each side runs in the same
-sandbox path, one after the other, so paths need no rewriting. With mounts, a user and mount namespace binds the copies
+sandbox path, one after the other, so paths need no rewriting: /tmp/drl-diff-<uid>, which only this run sees (own_sandbox),
+so runs side by side do not disturb each other. With mounts, a user and mount namespace binds the copies
 (no code for tests in the backend), and the backend still runs as the user; "root": true leaves it root in there.
 Compared: each step's answers, all events in order, every file in the sandbox (bytes, mode), every program run.
 """
 
 import argparse
+import atexit
+import ctypes
 import hashlib
 import json
 import os
@@ -37,7 +40,35 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SIDE = HERE / "diff_side.py"
+# Always the same path, because cases name it in their files. What is there belongs to the run: see own_sandbox.
 SANDBOX = Path(tempfile.gettempdir()) / f"drl-diff-{os.getuid()}"
+MS_BIND = 4096
+owned = False
+
+
+def own_sandbox(keep: bool = False) -> None:
+    """Puts a new folder of this run over SANDBOX, in a mount namespace of this process and the programs it starts."""
+    global owned
+    if owned:
+        return
+    uid, gid = os.getuid(), os.getgid()
+    folder = tempfile.mkdtemp(prefix="drl-diff-run-")
+    if keep:
+        print(f"the Rust side's sandbox stays in {folder}", file=sys.stderr)
+    else:
+        atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    SANDBOX.mkdir(exist_ok=True)
+    try:
+        os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+        Path("/proc/self/setgroups").write_text("deny")
+        Path("/proc/self/uid_map").write_text(f"{uid} {uid} 1")
+        Path("/proc/self/gid_map").write_text(f"{gid} {gid} 1")
+        # not the program `mount`: a program started as a normal user loses the right to mount
+        if ctypes.CDLL(None, use_errno=True).mount(os.fsencode(folder), os.fsencode(SANDBOX), None, MS_BIND, None) != 0:
+            raise OSError(ctypes.get_errno(), "mount")
+    except OSError as e:
+        sys.exit(f"no sandbox of its own for this run, it needs user namespaces: {e}")
+    owned = True
 
 
 def fake_program(path: Path, spec: dict) -> None:
@@ -55,6 +86,7 @@ def fake_program(path: Path, spec: dict) -> None:
 
 def prepare(case: dict, base: Path) -> dict:
     """A fresh sandbox at SANDBOX; returns the environment of the backend."""
+    own_sandbox()
     shutil.rmtree(SANDBOX, ignore_errors=True)
     home, mounts, bin_dir = SANDBOX / "home", SANDBOX / "mounts", SANDBOX / "bin"
     if case.get("home"):
@@ -185,10 +217,9 @@ def main() -> int:
     args = ap.parse_args()
     case = json.loads(args.case.read_text())
     base = args.case.resolve().parent
+    own_sandbox(args.keep)
     python = run_side(case, base, "python", args.python.resolve(), args.timeout)
     rust = run_side(case, base, "rust", args.rust.resolve(), args.timeout)
-    if not args.keep:
-        shutil.rmtree(SANDBOX, ignore_errors=True)
     diffs = compare(case, python, rust)
     report = {"case": case["name"], "identical": not diffs, "differences": diffs,
               "stderr": {"python": python["stderr"], "rust": rust["stderr"]}}
