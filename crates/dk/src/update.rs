@@ -5,9 +5,16 @@
 //! Downloads folder. Nothing is installed or run here: the panel hands the saved ZIP to Decky's installer.
 //!
 //! Guarantees (those of dk_update, the same texts and answers), plus what a backend in Rust needs:
-//! - Only a published stable release tagged `X.Y.Z` or `vX.Y.Z` (parts of at most 6 digits) whose page is this
-//!   repository's, with exactly one asset `<folder>-<version>.zip` at this repository's download address, uploaded,
-//!   0 < size <= `max_download` (32 MiB), with a sha256 digest; with `uploader` only an asset that account uploaded.
+//! - Two channels ([`Channel`]). Stable, the default: only GitHub's latest release, published, stable and tagged `X.Y.Z`
+//!   or `vX.Y.Z` (parts of at most 6 digits). Beta: also published pre-releases tagged `X.Y.Z-pre.N` (N from 1), which
+//!   sort before their `X.Y.Z`; the newest of both is offered, one with a ZIP before one without. A tag that does not
+//!   fit GitHub's pre-release flag is refused. Beta asks for the latest release as Stable does and for the last 10
+//!   releases, so many pre-releases never hide a stable one; a release there that is a draft, foreign or unreadable is
+//!   left out, and a list over the size limit leaves only the stable release.
+//! - The installed version may be a pre-release on both channels; an older version is never offered.
+//! - The release's page is this repository's, with exactly one asset `<folder>-<version>.zip` at this repository's
+//!   download address, uploaded, 0 < size <= `max_download` (32 MiB), with a sha256 digest; with `uploader` only an
+//!   asset that account uploaded.
 //! - Metadata from api.github.com only, without redirects (1 MiB, 20 s); the ZIP from github.com, redirected only
 //!   to GitHub's asset hosts, exactly the size and SHA-256 GitHub states (120 s). `close()` cancels both.
 //! - The ZIP is checked before it is kept: at most `max_members` entries; safe names, all inside one folder named
@@ -20,12 +27,13 @@
 //! - Saved to the user's XDG download folder with dk::fs (atomic, 0644); as root walked from home without following
 //!   links, every folder the home owner's, a missing one made 0700 for them, the file theirs. A verified file of the
 //!   same name is reused without downloading.
-//! - `check()` answers from a cache (60 s, 20 s after an error, 2 s for a click); `download()` checks again and refuses
-//!   a release other than the one the user saw; one download at a time; after `close()` nothing new is saved, and
-//!   `close()` waits only for a rename in progress.
+//! - `check()` answers from a cache of its channel (60 s, 20 s after an error, 2 s for a click); `download()` checks the
+//!   same channel again and refuses a release other than the one the user saw; one download at a time; after `close()`
+//!   nothing new is saved, and `close()` waits only for a rename in progress.
 //! - `on_event(name, fields)` hears "check" and "download" with no path or error text.
 //!
-//! Deliberately not here: installing (Decky does it), pre-releases, hosts other than GitHub, rendering notes.
+//! Deliberately not here: installing (Decky does it), other channels or version suffixes, hosts other than GitHub,
+//! rendering notes.
 
 use std::cell::Cell;
 use std::io::{Cursor, Read};
@@ -54,6 +62,8 @@ pub const REDIRECT_HOSTS: &[&str] = &[
     "release-assets.githubusercontent.com",
 ];
 const MAX_METADATA: usize = 1 << 20;
+const LATEST: &str = "/latest";
+const RECENT: &str = "?per_page=10";
 /// A release body, cut at a line: the panel shows a dozen lines of it.
 pub const NOTES_MAX: usize = 2000;
 const METADATA_SECONDS: Duration = Duration::from_secs(20);
@@ -74,24 +84,44 @@ fn refusal(message: impl Into<String>) -> Error {
     Error::new(UPDATE_ERROR, message).into_refusal()
 }
 
+/// Which releases count; a plugin's RPC reads it from the panel's `"stable"` or `"beta"`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    /// GitHub's latest stable release.
+    Stable,
+    /// The newest of that one and the pre-releases `X.Y.Z-pre.N`.
+    Beta,
+}
+
+fn bad_version() -> Error {
+    refusal("The version must be a stable X.Y.Z number.")
+}
+
+/// A part of a version: at most 6 digits without leading zeros.
+fn part(p: &str) -> Result<u32, Error> {
+    let ok = !p.is_empty()
+        && p.len() <= 6
+        && p.bytes().all(|b| b.is_ascii_digit())
+        && (p == "0" || !p.starts_with('0'));
+    ok.then(|| p.parse().ok()).flatten().ok_or_else(bad_version)
+}
+
 /// (major, minor, patch) of a stable `X.Y.Z`, parts of at most 6 digits without leading zeros.
 pub fn version_tuple(value: &str) -> Result<(u32, u32, u32), Error> {
-    let bad = || refusal("The version must be a stable X.Y.Z number.");
     let parts: Vec<&str> = value.split('.').collect();
-    let part = |p: &str| -> Option<u32> {
-        let ok = !p.is_empty()
-            && p.len() <= 6
-            && p.bytes().all(|b| b.is_ascii_digit())
-            && (p == "0" || !p.starts_with('0'));
-        ok.then(|| p.parse().ok()).flatten()
-    };
     match parts.as_slice() {
-        [a, b, c] => Ok((
-            part(a).ok_or_else(bad)?,
-            part(b).ok_or_else(bad)?,
-            part(c).ok_or_else(bad)?,
-        )),
-        _ => Err(bad()),
+        [a, b, c] => Ok((part(a)?, part(b)?, part(c)?)),
+        _ => Err(bad_version()),
+    }
+}
+
+/// What `X.Y.Z` or `X.Y.Z-pre.N` sorts by: a release comes after all of its pre-releases.
+fn version_key(value: &str) -> Result<((u32, u32, u32), u32), Error> {
+    match value.split_once("-pre.") {
+        None => Ok((version_tuple(value)?, u32::MAX)),
+        Some((_, "0")) => Err(bad_version()),
+        Some((release, n)) => Ok((version_tuple(release)?, part(n)?)),
     }
 }
 
@@ -238,6 +268,9 @@ struct Release {
     sha256: String,
 }
 
+/// A release as the panel shows it, and its ZIP when it can be downloaded.
+type Found = (Map<String, Value>, Option<Release>);
+
 #[derive(Default)]
 struct Cache {
     view: Option<Map<String, Value>>,
@@ -248,7 +281,8 @@ struct Cache {
 /// The updater of one plugin.
 pub struct Updates {
     config: Arc<Config>,
-    cache: tokio::sync::Mutex<Cache>,
+    /// One per [`Channel`].
+    cache: tokio::sync::Mutex<[Cache; 2]>,
     downloading: Cell<bool>,
     closed: Arc<AtomicBool>,
     cancel: Cancel,
@@ -318,15 +352,21 @@ impl Updates {
 
     // ---- the release ----
 
-    fn parse(&self, data: &Value) -> Result<(Map<String, Value>, Option<Release>), Error> {
+    /// `prerelease`: `data` must be a pre-release `X.Y.Z-pre.N`, else a stable `X.Y.Z`.
+    fn parse(&self, data: &Value, prerelease: bool) -> Result<Found, Error> {
         let c = &self.config;
         let tag = data
             .get("tag_name")
             .and_then(Value::as_str)
             .ok_or_else(|| refusal("GitHub returned no release tag."))?;
         let version = tag.strip_prefix('v').unwrap_or(tag);
-        let available = version_tuple(version)? > version_tuple(&c.current)?;
-        if data.get("draft") != Some(&json!(false)) || data.get("prerelease") != Some(&json!(false))
+        if !prerelease {
+            version_tuple(version)?;
+        }
+        let available = version_key(version)? > version_key(&c.current)?;
+        if data.get("draft") != Some(&json!(false))
+            || data.get("prerelease") != Some(&json!(prerelease))
+            || prerelease != version.contains('-')
         {
             return Err(refusal("Only published stable releases can be downloaded."));
         }
@@ -423,9 +463,14 @@ impl Updates {
         Ok((view, Some(release)))
     }
 
-    async fn fetch_release(&self) -> Result<Option<Value>, Error> {
+    /// `None`: there is none. `validate`: what the answer's root must be.
+    async fn fetch_releases(
+        &self,
+        which: &str,
+        validate: crate::json::Validate<'_>,
+    ) -> Result<Option<Value>, Error> {
         let url = format!(
-            "https://api.github.com/repos/{}/releases/latest",
+            "https://api.github.com/repos/{}/releases{which}",
             self.config.repo
         );
         let headers = vec![
@@ -443,6 +488,13 @@ impl Updates {
         let raw = match fetch(&url, None, &options).await {
             Ok(raw) => raw,
             Err(e) if e.status == Some(404) => return Ok(None),
+            Err(e) if which == RECENT && e.kind == net::TOO_LARGE => {
+                self.log(
+                    "the list of releases is too large, only the stable one counts",
+                    true,
+                );
+                return Ok(None);
+            }
             Err(e) => {
                 self.alive()?;
                 return Err(refusal(match e.status {
@@ -459,12 +511,47 @@ impl Updates {
                 }));
             }
         };
-        let data = crate::json::parse(&raw, Some(&crate::json::require_object));
+        let data = crate::json::parse(&raw, Some(validate));
         data.map(Some)
             .map_err(|_| refusal("GitHub returned unreadable release data."))
     }
 
-    async fn check_locked(&self, cache: &mut Cache, click: bool) -> Map<String, Value> {
+    /// The channel's newest release, `None` when there is none.
+    async fn newest(&self, channel: Channel) -> Result<Option<Found>, Error> {
+        let latest = self.fetch_releases(LATEST, &crate::json::require_object);
+        let stable = latest.await?.map(|data| self.parse(&data, false));
+        if channel == Channel::Stable {
+            return stable.transpose();
+        }
+        let is_list = |data: &Value| data.is_array().then_some(()).ok_or_else(String::new);
+        let recent = self.fetch_releases(RECENT, &is_list).await?;
+        let recent = recent.as_ref().and_then(Value::as_array);
+        let mut found: Vec<Found> = recent
+            .into_iter()
+            .flatten()
+            .filter_map(|data| self.parse(data, true).ok())
+            .collect();
+        match stable {
+            Some(Ok(stable)) => found.push(stable),
+            none if found.is_empty() => return none.transpose(),
+            _ => {} // no readable stable release: the pre-releases still count
+        }
+        let rank = |(view, _): &Found| {
+            let version = view["latest_version"].as_str().unwrap_or_default();
+            (
+                view["download_available"] == true,
+                version_key(version).ok(),
+            )
+        };
+        Ok(found.into_iter().max_by_key(rank))
+    }
+
+    async fn check_locked(
+        &self,
+        cache: &mut Cache,
+        channel: Channel,
+        click: bool,
+    ) -> Map<String, Value> {
         let good = cache
             .view
             .as_ref()
@@ -487,8 +574,8 @@ impl Updates {
         let c = &self.config;
         let result = async {
             self.alive()?;
-            version_tuple(&c.current)?;
-            match self.fetch_release().await? {
+            version_key(&c.current)?;
+            match self.newest(channel).await? {
                 None => {
                     let mut view = Map::new();
                     view.insert("ok".into(), json!(true));
@@ -498,9 +585,9 @@ impl Updates {
                     view.insert("no_release".into(), json!(true));
                     let text = "No release has been published yet (or the repository is private).";
                     view.insert("message".into(), json!(text));
-                    Ok((view, None))
+                    Ok::<Found, Error>((view, None))
                 }
-                Some(data) => self.parse(&data),
+                Some(found) => Ok(found),
             }
         };
         let mut view = match result.await {
@@ -543,10 +630,16 @@ impl Updates {
         view
     }
 
-    /// The latest release as the panel shows it (cached; `click`: the user pressed Check).
+    /// The latest stable release as the panel shows it (cached; `click`: the user pressed Check).
     pub async fn check(&self, click: bool) -> Value {
+        self.check_in(Channel::Stable, click).await
+    }
+
+    /// [`Updates::check`] in the channel the user chose.
+    pub async fn check_in(&self, channel: Channel, click: bool) -> Value {
         let mut cache = self.cache.lock().await;
-        Value::Object(self.check_locked(&mut cache, click).await)
+        let cache = &mut cache[channel as usize];
+        Value::Object(self.check_locked(cache, channel, click).await)
     }
 
     // ---- the ZIP ----
@@ -556,8 +649,13 @@ impl Updates {
         validate(&self.config, &self.closed, data, version)
     }
 
-    /// Save the release the user saw (`expected_version`) to Downloads, checked again first.
+    /// Save the stable release the user saw (`expected_version`) to Downloads, checked again first.
     pub async fn download(&self, expected_version: &str) -> Value {
+        self.download_from(Channel::Stable, expected_version).await
+    }
+
+    /// [`Updates::download`] from the channel that showed the release.
+    pub async fn download_from(&self, channel: Channel, expected_version: &str) -> Value {
         struct ClearDownloading<'a>(&'a Cell<bool>);
         impl Drop for ClearDownloading<'_> {
             fn drop(&mut self) {
@@ -571,7 +669,9 @@ impl Updates {
         let started = Instant::now();
         let stage = Rc::new(Cell::new("release_check"));
         let reused = Rc::new(Cell::new(false));
-        let result = self.download_steps(expected_version, &stage, &reused).await;
+        let result = self
+            .download_steps(channel, expected_version, &stage, &reused)
+            .await;
         drop(clear);
         match result {
             Ok((path, release)) => {
@@ -605,14 +705,16 @@ impl Updates {
 
     async fn download_steps(
         &self,
+        channel: Channel,
         expected: &str,
         stage: &Rc<Cell<&'static str>>,
         reused: &Rc<Cell<bool>>,
     ) -> Result<(PathBuf, Release), Error> {
-        version_tuple(expected)?;
+        version_key(expected)?;
         let (view, release) = {
             let mut cache = self.cache.lock().await;
-            let view = self.check_locked(&mut cache, true).await;
+            let cache = &mut cache[channel as usize];
+            let view = self.check_locked(cache, channel, true).await;
             (view, cache.release.clone())
         };
         if view.get("ok") != Some(&json!(true)) {

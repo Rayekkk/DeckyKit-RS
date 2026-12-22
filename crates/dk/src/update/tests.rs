@@ -715,6 +715,291 @@ fn check_is_cached_and_download_refuses_a_release_that_changed() {
     );
 }
 
+const LIST: &str = "https://api.github.com/repos/Rayekkk/DeckyLS/releases?per_page=10";
+
+/// GitHub with `latest` (`None`: 404), the `list` of releases, and every release's ZIP.
+fn github_beta(latest: Option<&str>, list: &[Value]) {
+    let stable = latest.map(|version| release(version, &zip_of(&files(version))));
+    FAKE.with(|f| {
+        let mut fake = f.borrow_mut();
+        fake.0.clear();
+        fake.1.clear();
+        for data in list.iter().chain(&stable) {
+            let url = data["assets"][0]["browser_download_url"].as_str();
+            let version = data["tag_name"].as_str().unwrap_or_default();
+            let zip = zip_of(&files(version.trim_start_matches('v')));
+            if let Some(url) = url {
+                fake.0.insert(url.into(), Ok(zip));
+            }
+        }
+        if let Some(stable) = stable {
+            fake.0
+                .insert(API.into(), Ok(stable.to_string().into_bytes()));
+        }
+        fake.0
+            .insert(LIST.into(), Ok(json!(list).to_string().into_bytes()));
+    });
+}
+
+fn pre(version: &str) -> Value {
+    let mut data = release(version, &zip_of(&files(version)));
+    data["prerelease"] = json!(true);
+    data
+}
+
+fn installed(home: &TempDir, version: &str) -> Updates {
+    let config = Config::new(REPO, "DeckyLS", "DeckyLS", version, &home.0);
+    Updates::new(config).log_to(|_, _| {})
+}
+
+/// (latest_version, update_available) of a fresh check.
+fn offered(current: &str, channel: Channel) -> (Value, Value) {
+    let home = TempDir::new();
+    let view = block_on(installed(&home, current).check_in(channel, false));
+    assert_eq!(view["ok"], true, "{view}");
+    (
+        view["latest_version"].clone(),
+        view["update_available"].clone(),
+    )
+}
+
+#[test]
+fn a_pre_release_sorts_before_its_release_and_by_its_number() {
+    let sorted = [
+        "2.0.9",
+        "2.1.0-pre.1",
+        "2.1.0-pre.2",
+        "2.1.0-pre.10",
+        "2.1.0-pre.999999",
+        "2.1.0",
+        "2.1.1-pre.1",
+    ];
+    for pair in sorted.windows(2) {
+        assert!(
+            version_key(pair[0]).unwrap() < version_key(pair[1]).unwrap(),
+            "{pair:?}"
+        );
+    }
+    for bad in [
+        "2.1.0-pre.0",
+        "2.1.0-pre.01",
+        "2.1.0-pre.1000000",
+        "2.1.0-pre.",
+        "2.1.0-pre",
+        "2.1.0-pre.1.2",
+        "2.1.0-pre.1-pre.2",
+        "2.1.0-pre.-1",
+        "2.1.0-PRE.1",
+        "2.1.0-beta.1",
+        "2.1.0+pre.1",
+        "2.1-pre.1",
+        "-pre.1",
+        " 2.1.0-pre.1",
+    ] {
+        assert!(version_key(bad).is_err(), "{bad}");
+    }
+    assert!(version_tuple("2.1.0-pre.1").is_err(), "not a stable one");
+}
+
+#[test]
+fn stable_never_sees_a_pre_release_and_asks_only_for_the_latest() {
+    github_beta(Some("1.2.0"), &[pre("1.3.0-pre.1")]);
+    let stable = (json!("1.2.0"), json!(true));
+    assert_eq!(offered("1.1.0", Channel::Stable), stable);
+    assert_eq!(requests().len(), 1);
+    assert_eq!(requests()[0].0, API);
+    // not even when GitHub calls one the latest, whatever its flag
+    for flag in [true, false] {
+        let mut data = pre("1.3.0-pre.1");
+        data["prerelease"] = json!(flag);
+        github(&data, &[]);
+        let home = TempDir::new();
+        let view = block_on(installed(&home, "1.1.0").check(false));
+        assert_eq!(view["error"], "The version must be a stable X.Y.Z number.");
+    }
+}
+
+#[test]
+fn an_installed_pre_release_gets_the_first_newer_stable_and_never_an_older_one() {
+    for (latest, channel, expected) in [
+        ("2.0.0", Channel::Stable, false),
+        ("2.1.0", Channel::Stable, true),
+        ("2.0.0", Channel::Beta, false),
+        ("2.1.0", Channel::Beta, true),
+    ] {
+        github_beta(Some(latest), &[]);
+        assert_eq!(
+            offered("2.1.0-pre.2", channel),
+            (json!(latest), json!(expected)),
+            "{channel:?}"
+        );
+    }
+}
+
+#[test]
+fn beta_offers_the_newest_of_both_kinds() {
+    let many: Vec<Value> = (1..=10).map(|n| pre(&format!("1.3.0-pre.{n}"))).collect();
+    let older: Vec<Value> = (1..=10).map(|n| pre(&format!("1.2.0-pre.{n}"))).collect();
+    for (latest, list, expected) in [
+        (Some("1.2.0"), &many[..], "1.3.0-pre.10"),
+        (Some("1.3.0"), &many[..], "1.3.0"),
+        (Some("1.2.0"), &older[..], "1.2.0"), // the list has no stable one at all
+        (Some("1.2.0"), &[], "1.2.0"),
+        (None, &many[..2], "1.3.0-pre.2"),
+    ] {
+        github_beta(latest, list);
+        let found = offered("1.1.0", Channel::Beta);
+        assert_eq!(found, (json!(expected), json!(true)));
+        let made = requests();
+        assert_eq!((made.len(), made[1].0.as_str()), (2, LIST));
+        assert_eq!(made[1].1, ["api.github.com"]);
+        assert_eq!((made[1].2.clone(), made[1].4), (Redirects::Never, 1 << 20));
+    }
+    github_beta(None, &[]);
+    let home = TempDir::new();
+    let view = block_on(installed(&home, "1.1.0").check_in(Channel::Beta, false));
+    assert_eq!(
+        (&view["ok"], &view["no_release"]),
+        (&json!(true), &json!(true))
+    );
+}
+
+#[test]
+fn beta_leaves_out_drafts_foreign_and_unreadable_releases_and_a_wrong_flag() {
+    let mut draft = pre("1.9.0-pre.1");
+    draft["draft"] = json!(true);
+    let mut foreign = pre("1.9.0-pre.2");
+    foreign["html_url"] = json!("https://github.com/someone/else/releases/tag/v1.9.0-pre.2");
+    let mut unflagged = pre("1.9.0-pre.3");
+    unflagged["prerelease"] = json!(false);
+    let bad = [
+        draft,
+        foreign,
+        unflagged,
+        pre("1.9.0"), // a stable number with the pre-release flag
+        pre("1.9.0-beta.1"),
+        json!({"prerelease": true}),
+        json!(null),
+        json!("text"),
+    ];
+    let mut list = bad.to_vec();
+    list.push(pre("1.3.0-pre.1"));
+    github_beta(Some("1.2.0"), &list);
+    let good = (json!("1.3.0-pre.1"), json!(true));
+    assert_eq!(offered("1.1.0", Channel::Beta), good);
+    github_beta(Some("1.2.0"), &bad);
+    let stable = (json!("1.2.0"), json!(true));
+    assert_eq!(offered("1.1.0", Channel::Beta), stable);
+    // a latest release that cannot be read does not hide the pre-releases, and is the error without them
+    for (list, expected) in [(&list[..], None), (&bad[..], Some("stable X.Y.Z"))] {
+        github_beta(Some("1.2.0"), list);
+        let odd = json!({"tag_name": "nightly"}).to_string().into_bytes();
+        FAKE.with(|f| f.borrow_mut().0.insert(API.into(), Ok(odd)));
+        let home = TempDir::new();
+        let view = block_on(installed(&home, "1.1.0").check_in(Channel::Beta, false));
+        match expected {
+            None => assert_eq!(view["latest_version"], "1.3.0-pre.1"),
+            Some(text) => assert!(view["error"].as_str().unwrap().contains(text), "{view}"),
+        }
+    }
+}
+
+#[test]
+fn beta_prefers_a_release_with_a_zip() {
+    let mut no_zip = pre("1.3.0-pre.2");
+    no_zip["assets"] = json!([]);
+    github_beta(Some("1.2.0"), &[no_zip.clone(), pre("1.3.0-pre.1")]);
+    let good = (json!("1.3.0-pre.1"), json!(true));
+    assert_eq!(offered("1.1.0", Channel::Beta), good);
+    github_beta(Some("1.1.0"), &[no_zip]);
+    let waiting = (json!("1.3.0-pre.2"), json!(true));
+    assert_eq!(
+        offered("1.1.0", Channel::Beta),
+        waiting,
+        "nothing else is newer"
+    );
+}
+
+#[test]
+fn a_list_that_is_too_large_leaves_the_stable_release_and_other_failures_are_errors() {
+    let home = TempDir::new();
+    for (answer, error) in [
+        (Err(net::NetError::of(net::TOO_LARGE, "larger")), None),
+        (
+            Err(net::NetError {
+                status: Some(403),
+                ..net::NetError::of("NetError", "x")
+            }),
+            Some("GitHub's request limit was reached. Try again later."),
+        ),
+        (
+            Ok(b"{}".to_vec()),
+            Some("GitHub returned unreadable release data."),
+        ),
+    ] {
+        github_beta(Some("1.2.0"), &[]);
+        FAKE.with(|f| f.borrow_mut().0.insert(LIST.into(), answer));
+        let view = block_on(installed(&home, "1.1.0").check_in(Channel::Beta, false));
+        match error {
+            None => assert_eq!(view["latest_version"], "1.2.0"),
+            Some(error) => assert_eq!(view["error"], error),
+        }
+    }
+}
+
+#[test]
+fn a_download_takes_the_release_of_its_channel_and_the_caches_are_apart() {
+    let home = TempDir::new();
+    github_beta(Some("1.2.0"), &[pre("1.3.0-pre.1")]);
+    let updates = installed(&home, "1.1.0");
+    for _ in 0..2 {
+        let stable = block_on(updates.check_in(Channel::Stable, false));
+        let beta = block_on(updates.check_in(Channel::Beta, false));
+        assert_eq!(stable["latest_version"], "1.2.0");
+        assert_eq!(beta["latest_version"], "1.3.0-pre.1");
+    }
+    assert_eq!(requests().len(), 3, "each channel asked once: 1 + 2");
+    let changed = "The latest release changed. Check for updates again.";
+    let answer = block_on(updates.download("1.3.0-pre.1"));
+    assert_eq!(answer["error"], changed, "not from Stable");
+    let answer = block_on(updates.download_from(Channel::Beta, "1.2.0"));
+    assert_eq!(answer["error"], changed);
+    assert!(!home.join("Downloads").exists());
+    let answer = block_on(updates.download_from(Channel::Beta, "1.3.0-pre.1"));
+    assert_eq!(answer["version"], "1.3.0-pre.1", "{answer}");
+    assert!(home.join("Downloads/DeckyLS-1.3.0-pre.1.zip").exists());
+}
+
+#[test]
+fn a_pre_releases_zip_is_checked_like_any_other() {
+    let home = TempDir::new();
+    let zip = zip_of(&files("1.3.0")); // the stable number inside
+    let mut data = release("1.3.0-pre.1", &zip);
+    data["prerelease"] = json!(true);
+    github_beta(Some("1.2.0"), &[data.clone()]);
+    let url = data["assets"][0]["browser_download_url"].as_str().unwrap();
+    FAKE.with(|f| f.borrow_mut().0.insert(url.into(), Ok(zip)));
+    let updates = installed(&home, "1.1.0");
+    let answer = block_on(updates.download_from(Channel::Beta, "1.3.0-pre.1"));
+    let error = "The release ZIP's version does not match the release.";
+    assert_eq!(answer, json!({"ok": false, "error": error}));
+    let mut config = Config::new(REPO, "DeckyLS", "DeckyLS", "1.1.0", &home.0);
+    config.uploader = Some("someone".into());
+    let updates = Updates::new(config).log_to(|_, _| {});
+    github_beta(None, &[pre("1.3.0-pre.1")]);
+    let view = block_on(updates.check_in(Channel::Beta, false));
+    let error = "The release ZIP was not uploaded by the release workflow.";
+    assert_eq!(view["message"], error);
+}
+
+#[test]
+fn the_panels_words_name_the_channel() {
+    let read = |text: &str| serde_json::from_value::<Channel>(json!(text)).ok();
+    assert_eq!(read("stable"), Some(Channel::Stable));
+    assert_eq!(read("beta"), Some(Channel::Beta));
+    assert_eq!(read("nightly"), None);
+}
+
 #[test]
 fn after_close_nothing_new_is_saved() {
     let home = TempDir::new();
@@ -846,7 +1131,7 @@ proptest! {
             "author": {"login": "github-actions[bot]", "id": 41898282, "type": "Bot"},
         });
 
-        let parsed = Updates::parse(&updates, &data);
+        let parsed = Updates::parse(&updates, &data, false);
         if draft || prerelease {
             let error = parsed.expect_err("a draft or pre-release is not a stable release");
             prop_assert!(error.is_refusal());
