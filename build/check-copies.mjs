@@ -64,8 +64,9 @@ export function problems(plugin, kit, release = process.env.GITHUB_REF_TYPE === 
   if (/^dk-plugin\s*=/m.test(cargo)) out.push("backend/Cargo.toml: depend on deckykit only and use dk::plugin, not dk-plugin");
   if (existsSync(join(plugin, "backend/Cargo.lock"))) {
     const source = /\[\[package\]\]\nname = "deckykit"\nversion = "[^"]*"\nsource = "([^"]*)"/.exec(text(join(plugin, "backend/Cargo.lock")))?.[1] ?? "";
-    const cargoCommit = /^git\+https:\/\/github\.com\/Rayekkk\/DeckyKit-RS\?(?:tag=v[^#]*|branch=next)#([0-9a-f]{40})$/.exec(source)?.[1];
-    if (!cargoCommit) out.push("backend/Cargo.lock does not pin deckykit to a DeckyKit-RS commit (cargo update -p deckykit)");
+    const [from, commit] = source.split("#");
+    const cargoCommit = from === `git+https://github.com/${REPO}?${kind}=${ref}` && /^[0-9a-f]{40}$/.test(commit) ? commit : null;
+    if (!cargoCommit) out.push(`backend/Cargo.lock does not pin deckykit to a commit of DeckyKit-RS ${ref} (cargo update -p deckykit)`);
     else if (npmCommit && cargoCommit !== npmCommit)
       out.push(`backend/Cargo.lock has DeckyKit-RS ${cargoCommit.slice(0, 7)}, package-lock.json ${npmCommit.slice(0, 7)}`);
   } else if (cargo) out.push("backend/Cargo.lock is missing");

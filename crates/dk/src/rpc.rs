@@ -198,10 +198,12 @@ impl Boundary {
         F: Fn(A) -> Fut + 'static,
         Fut: Future<Output = Result<Value, Error>> + 'static,
     {
-        assert!(
-            A::fits(required.len() + optional.len()),
-            "{name}: the method takes another number of arguments than it names"
-        );
+        if !A::fits(required.len() + optional.len()) {
+            let text =
+                format!("{name}: the method takes another number of arguments than it names");
+            (self.log)(dk_plugin::Level::Error, &text); // the panic's own text goes only to stderr
+            panic!("{text}");
+        }
         let call = Rc::new(Call {
             boundary: self.clone(),
             name: name.to_owned(),
@@ -252,7 +254,7 @@ impl Call {
         }
     }
 
-    async fn answer<A, F, Fut>(&self, args: Vec<Value>, method: Rc<F>) -> Value
+    async fn answer<A, F, Fut>(self: &Rc<Self>, args: Vec<Value>, method: Rc<F>) -> Value
     where
         A: Args + 'static,
         F: Fn(A) -> Fut + 'static,
@@ -275,21 +277,19 @@ impl Call {
             );
             return fail(STARTING, None);
         }
-        let required: Vec<&str> = self.required.iter().map(String::as_str).collect();
-        let optional: Vec<(&str, Value)> = self
-            .optional
-            .iter()
-            .map(|(k, v)| (k.as_str(), v.clone()))
-            .collect();
-        let result = match crate::args::bind::<A>(args, &required, &optional) {
-            Ok(args) => {
-                // a panic answers this call as an unexpected error and leaves the others running
-                let run = tokio::task::spawn_local(async move { method(args).await });
-                run.await.unwrap_or_else(|_| Err(crate::panicked()))
-            }
-            Err(e) => Err(e),
-        };
-        match result {
+        // a panic, also of an argument's own `Deserialize`, answers this call as an unexpected error and leaves the
+        // others running
+        let call = self.clone();
+        let run = tokio::task::spawn_local(async move {
+            let required: Vec<&str> = call.required.iter().map(String::as_str).collect();
+            let optional: Vec<(&str, Value)> = call
+                .optional
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.clone()))
+                .collect();
+            method(crate::args::bind(args, &required, &optional)?).await
+        });
+        match run.await.unwrap_or_else(|_| Err(crate::panicked())) {
             Ok(answer) => {
                 let failed = answer.get("ok") == Some(&Value::Bool(false));
                 if b.log_fails && failed {
@@ -518,6 +518,28 @@ mod tests {
     }
 
     #[test]
+    fn a_panic_while_an_argument_is_read_is_an_unexpected_error_too() {
+        struct Broken;
+        impl<'de> serde::Deserialize<'de> for Broken {
+            fn deserialize<D: serde::Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
+                panic!("secret=token123")
+            }
+        }
+        let (lines, log) = logged();
+        let rpc = Boundary::new(None).log_to(log);
+        let plugin = Plugin::new().rpc(&rpc, "set", &["on"], &[], |(_,): (Broken,)| async {
+            Ok(ok(None))
+        });
+        assert_eq!(
+            plugin.call("set", vec![json!(true)]).unwrap(),
+            fail(UNEXPECTED, None)
+        );
+        let line = &lines.borrow()[0].1;
+        assert!(line.starts_with("set failed: PanicException"), "{line}");
+        assert!(!line.contains("token123"), "{line}");
+    }
+
+    #[test]
     fn a_method_gets_the_types_it_names_and_wrong_arguments_are_one_error() {
         let (lines, log) = logged();
         let rpc = Boundary::new(None).log_to(log);
@@ -551,12 +573,17 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "set: the method takes another number of arguments than it names")]
-    fn lists_that_do_not_match_the_method_stop_the_plugins_start() {
-        let rpc = Boundary::new(None);
-        let _ = Plugin::new().rpc(&rpc, "set", &["on"], &[], |(_, _): (bool, bool)| async {
-            Ok(ok(None))
-        });
+    fn lists_that_do_not_match_the_method_stop_the_plugins_start_and_say_so_in_the_log() {
+        let (lines, log) = logged();
+        let rpc = Boundary::new(None).log_to(log);
+        let start = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = Plugin::new().rpc(&rpc, "set", &["on"], &[], |(_, _): (bool, bool)| async {
+                Ok(ok(None))
+            });
+        }));
+        let text = "set: the method takes another number of arguments than it names";
+        assert_eq!(start.unwrap_err().downcast_ref::<String>().unwrap(), text);
+        assert_eq!(*lines.borrow(), [("ERROR".into(), text.into())]);
     }
 
     #[test]

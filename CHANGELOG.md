@@ -26,7 +26,7 @@
   types, `[Value; N]` or `Vec<Value>`. The error for a wrong number of arguments has another name (`BadArguments`, before
   `TypeError`) and a shorter text.
 - **Backend:** a method whose lists name another number of arguments than it takes stops the plugin's start, so its first test
-  finds it. Before, only a call of that method failed.
+  finds it; the log says which method. Before, only a call of that method failed.
 - **Backend:** `Record::place` into a game folder that is gone gives an error with the errno, so the user reads
   "No such file or directory" instead of "FileNotFoundError".
 - **Backend:** other names for errors no plugin tells apart: `dk::INVALID` for an entry the record does not have (before

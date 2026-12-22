@@ -18,7 +18,7 @@ packaging scripts and its GitHub checks.
 
 | Module | What you can do |
 |---|---|
-| **[`dk` crate](docs/GUIDE.md#the-dk-crate)** | Backend library: RPC methods with Python-compatible errors, atomic writes and JSON stores, HTTPS with verified TLS, other programs with a timeout, the plugin's own update from GitHub. |
+| **[`dk` crate](docs/GUIDE.md#the-dk-crate)** | Backend library: RPC methods with typed arguments, atomic writes and JSON stores, HTTPS with verified TLS, other programs with a timeout, the plugin's own update from GitHub. |
 | **[`dk-plugin` crate](docs/GUIDE.md#the-dk-plugin-crate)** | The backend runtime behind the shim: methods, events, Decky's folders, logging, a clean stop and uninstall. Reached as `dk::plugin`. |
 | **[Shim](docs/GUIDE.md#the-shim)** | `shim/main.py`, the plugin's `main.py`: Decky imports it, it starts the backend for the device's processor and relays calls and events. |
 | **[npm package](docs/GUIDE.md#the-npm-package)** | `@rayek/deckykit`: shared panel code (buttons, About page, write queue, curve editor, tabs, Steam internals), the rollup config, the bundle check and the ZIP packager. |

@@ -54,12 +54,23 @@ test("every broken rule is reported", () => {
   rmSync(p.root, { recursive: true });
 });
 
+test("a Cargo.lock from another tag or branch than the rest is reported", () => {
+  const p = plugin();
+  for (const from of ["branch=next", "tag=v0.0.9", `tag=v${version}0`, "rev=abc"]) {
+    p.write("backend/Cargo.lock", `[[package]]\nname = "deckykit"\nversion = "${version}"\nsource = "git+https://github.com/Rayekkk/DeckyKit-RS?${from}#${sha}"\n`);
+    assert.deepEqual(problems(p.root, kit, false),
+      [`backend/Cargo.lock does not pin deckykit to a commit of DeckyKit-RS v${version} (cargo update -p deckykit)`], from);
+  }
+  rmSync(p.root, { recursive: true });
+});
+
 test("the branch next passes when it is used everywhere, but not in a release", () => {
   const p = plugin();
   p.write("package.json", JSON.stringify({ devDependencies: { "@rayek/deckykit": "github:Rayekkk/DeckyKit-RS#next" } }));
   const mixed = problems(p.root, kit, false).join("\n");
   assert.ok(mixed.includes(`branch = "next", version = "=${version}"`), mixed);
   assert.ok(mixed.includes(`DeckyKit-RS@v${version}, not @next`), mixed);
+  assert.ok(mixed.includes("Cargo.lock does not pin deckykit to a commit of DeckyKit-RS next"), mixed);
   p.write("backend/Cargo.toml", `[dependencies]\ndeckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", branch = "next", version = "=${version}" }\n`);
   p.write("backend/Cargo.lock", `[[package]]\nname = "deckykit"\nversion = "${version}"\nsource = "git+https://github.com/Rayekkk/DeckyKit-RS?branch=next#${sha}"\n`);
   p.write(".github/workflows/checks.yml", "    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@next\n");

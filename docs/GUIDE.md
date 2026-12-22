@@ -130,8 +130,10 @@ assert_eq!(plugin.call("count_curves", vec![]).unwrap()["state"], 1);
 ```
 
 - One argument is `|(on,): (bool,)|`, none `|()|`. A type is anything `serde` reads, also a struct with
-  `#[derive(serde::Deserialize)]`; `Option<T>` takes `null`, which is what the panel's `undefined` becomes. A number with a
-  fraction, below zero or too large does not fit `u8`.
+  `#[derive(serde::Deserialize)]`, for which the plugin's `Cargo.toml` needs
+  `serde = { version = "1", features = ["derive"] }`. `Option<T>` takes `null`, which is what the panel's `undefined`
+  becomes. A number with a fraction, below zero or too large does not fit `u8`.
+- A default must fit its type too, `json!(null)` only an `Option`: otherwise every call that leaves the argument out fails.
 - Wrong arguments are for mistakes in the panel's code: the log says which argument (`save_curve failed: BadArguments:
   argument 2 has a wrong type`), never its value. What a user can get wrong the method checks itself and refuses with a text.
 - `Error::refusal` is for the user, `Error::new(NAME, …)` for an error other code handles apart, with `NAME` a constant,
