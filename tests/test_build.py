@@ -292,16 +292,21 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout[-3000:])
 
     def test_ci_actions_are_pinned_and_the_token_reads_only(self):
+        own = "./.github/actions/decky-loader"
         folder = os.path.join(KIT, ".github", "workflows")
-        for name in sorted(os.listdir(folder)):
+        for name in [*sorted(os.listdir(folder)), f"../../{own}/action.yml"]:
             with open(os.path.join(folder, name), encoding="utf-8") as f:
                 text = f.read()
             uses = re.findall(r"^\s*(?:- )?uses:\s*(\S+)", text, re.M)
             self.assertTrue(uses, name)
             for action in uses:
-                self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$", f"{name}: {action}")
-            self.assertIn("permissions:\n  contents: read", text, name)
+                # in a workflow that plugins call, a local path would be looked for in the plugin
+                if action != own or name not in ("ci.yml", "watch.yml"):
+                    self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$", f"{name}: {action}")
             self.assertEqual(text.count("persist-credentials: false"), text.count("actions/checkout@"), name)
+            if name.endswith("action.yml"):
+                continue
+            self.assertIn("permissions:\n  contents: read", text, name)
             # only the release's publish job writes (the draft release and its attestation)
             writes = len(re.findall(r"^\s*contents:\s*write", text, re.M))  # comments show a caller
             self.assertEqual(writes, 1 if name == "plugin-release.yml" else 0, name)
