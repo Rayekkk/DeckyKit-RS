@@ -158,6 +158,19 @@ fn splitlines(text: &str) -> Vec<&str> {
     lines
 }
 
+/// The release's notes, cut at a whole line to [`NOTES_MAX`] characters; `None` when nothing is left.
+fn notes(body: &str) -> Option<String> {
+    let (mut lines, mut size) = (vec![], 0);
+    for line in splitlines(body.trim()) {
+        size += line.chars().count() + 1;
+        if size > NOTES_MAX + 1 {
+            break;
+        }
+        lines.push(line);
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 /// XDG_DOWNLOAD_DIR from user-dirs.dirs as folder names below home, or `None`.
 fn download_parts(text: &str, home: &str) -> Option<Vec<String>> {
     for line in splitlines(text) {
@@ -382,22 +395,9 @@ impl Updates {
         view.insert("latest_version".into(), json!(version));
         view.insert("update_available".into(), json!(available));
         view.insert("download_available".into(), json!(false));
-        if let Some(body) = data
-            .get("body")
-            .and_then(Value::as_str)
-            .filter(|b| available && !b.trim().is_empty())
-        {
-            let (mut lines, mut size) = (vec![], 0);
-            for line in splitlines(body.trim()) {
-                size += line.chars().count() + 1;
-                if size > NOTES_MAX + 1 {
-                    break;
-                }
-                lines.push(line);
-            }
-            if !lines.is_empty() {
-                view.insert("notes".into(), json!(lines.join("\n")));
-            }
+        let body = data.get("body").and_then(Value::as_str);
+        if let Some(notes) = body.filter(|_| available).and_then(notes) {
+            view.insert("notes".into(), json!(notes));
         }
         let name = format!("{}-{version}.zip", c.folder);
         let assets = data.get("assets").and_then(Value::as_array);
