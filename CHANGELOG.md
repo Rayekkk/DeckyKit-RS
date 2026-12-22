@@ -18,6 +18,8 @@
   had before, so code that compares them with a text still works.
 - **Backend:** `dk::Error::other`, an error with only a text, `dk::panicked`, the error of a task that panicked, and
   `dk::rpc::UNEXPECTED`.
+- **Backend:** `dk::caught` runs work that may borrow and gives its panic as the error `dk::panicked()`, so the code after
+  it can put things back or go on; `dk::caught_async` does the same for a future.
 - **Checks:** between releases a plugin may use the branch `next` of this repository, when Cargo, npm and the workflows all
   do; the checks of a plugin's tag refuse it.
 

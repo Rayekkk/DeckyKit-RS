@@ -50,8 +50,8 @@ deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "vX.Y.Z", ver
 | `dk::sys` | System calls without a safe interface (an amdgpu query); the only `unsafe` code |
 | `dk::plugin` | The `dk-plugin` crate, re-exported |
 
-Also at the top: `dk::blocking` (work off the event loop, a panic as the error `dk::panicked()`), `dk::plugin_version`
-and `dk::user_home` (never empty or relative).
+Also at the top: `dk::blocking` (work off the event loop, a panic as the error `dk::panicked()`), `dk::caught` and
+`dk::caught_async` ([after a panic](#after-a-panic)), `dk::plugin_version` and `dk::user_home` (never empty or relative).
 
 ### Methods and errors
 
@@ -135,6 +135,8 @@ assert_eq!(plugin.call("count_curves", vec![]).unwrap()["state"], 1);
   anything `serde` reads, also a struct with `#[derive(serde::Deserialize)]`, for which the plugin's `Cargo.toml` needs
   `serde = { version = "1", features = ["derive"] }`. `Option<T>` takes `null`, which is what the panel's `undefined`
   becomes. A number with a fraction, below zero or too large does not fit `u8`.
+- A function that needs no service goes as it is, without `on`: `.rpc(&rpc, "reset", &[], &[], colors::reset)` with
+  `async fn reset((): ()) -> Result<Value, Error>`.
 - A default must fit its type too, `json!(null)` only an `Option`: otherwise every call that leaves the argument out fails.
 - Wrong arguments are for mistakes in the panel's code: the log says which argument (`save_curve failed: BadArguments:
   argument 2 has a wrong type`), never its value. What a user can get wrong the method checks itself and refuses with a text.
@@ -146,6 +148,38 @@ assert_eq!(plugin.call("count_curves", vec![]).unwrap()["state"], 1);
   imports one of the two. `boundary.handler(…)` with a method that takes `Vec<Value>` serves a table of calls whose number of
   arguments is known only at run time.
 - Keep the shape `.rpc(&boundary, "name", &[…], &[…], …)` with literal names: `tests/test_rpc_contract_rust.py` reads it.
+
+### After a panic
+
+A panic (a bug) in a method, in `dk::blocking` or in a task ends only that piece of work, and the plugin's log has its file
+and line. Code that has something to put back first, or a loop that has to go on, runs the work in `dk::caught`, or in
+`dk::caught_async` when it is a future. Both take work that gives a `Result`, may borrow, and turn a panic into the error
+`dk::panicked()`, the one `dk::blocking` gives:
+
+```rust
+use dk::Error;
+
+/// Works on a copy of the list off the event loop; the list comes back also after a panic, as the work left it.
+async fn change(games: &mut Vec<u32>, work: fn(&mut Vec<u32>) -> Result<(), Error>) -> Result<(), Error> {
+    let mut copy = games.clone();
+    let (copy, result) = dk::blocking(move || {
+        let result = dk::caught(|| work(&mut copy));
+        Ok((copy, result))
+    })
+    .await?;
+    *games = copy;
+    result
+}
+
+/// One check of a loop that never ends: a failed one is logged, a later one tries again.
+async fn tick(games: &mut Vec<u32>) {
+    if let Err(e) = dk::caught_async(change(games, |_| panic!("a bug"))).await {
+        dk::plugin::error!("the check failed: {e}");
+    }
+}
+```
+
+What the work changed before the panic stays changed, so the caller decides what is still good.
 
 ### The dk-plugin crate
 

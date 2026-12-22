@@ -282,10 +282,35 @@ pub async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|_| Err(panicked()))
 }
 
-/// The error of a task that panicked (`spawn_local`, `catch_unwind`; [`blocking`] gives it itself). Without the panic's
-/// message, which may hold a path or a secret and would get into the plugin's log.
+/// The error of a task that panicked (`spawn_local`; [`blocking`], [`caught`] and [`caught_async`] give it themselves).
+/// Without the panic's message, which may hold a path or a secret and would get into the plugin's log.
 pub fn panicked() -> Error {
     Error::new("PanicException", "the log has its file and line")
+}
+
+/// `work`, whose panic is the error [`panicked`], for code that has something to put back or go on with after it. `work`
+/// may borrow; what it changed until the panic stays changed, so check that the caller can go on with it.
+///
+/// ```
+/// let mut games = vec![70];
+/// let result = dk::caught(|| {
+///     games.push(80);
+///     panic!("a bug")
+/// });
+/// assert_eq!((games, result), (vec![70, 80], Err::<(), _>(dk::panicked())));
+/// ```
+pub fn caught<T>(work: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    // deliberate: the caller answers for what it borrowed, as the text above says
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_| Err(panicked()))
+}
+
+/// [`caught`] for a future. After a panic it is over, with its locks and borrows released, before the caller goes on.
+pub async fn caught_async<T>(work: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
+    let mut work = std::pin::pin!(work);
+    std::future::poll_fn(|cx| {
+        caught(|| Ok(work.as_mut().poll(cx))).unwrap_or_else(|e| std::task::Poll::Ready(Err(e)))
+    })
+    .await
 }
 
 /// The Rust examples of the guide, compiled and run with the doc tests.
@@ -307,6 +332,48 @@ mod tests {
             .unwrap_err();
         assert_eq!(e, super::panicked());
         assert!(!e.message().contains("token123"), "{}", e.message());
+    }
+
+    #[test]
+    fn a_caught_panic_is_the_same_error_and_leaves_its_place_for_the_log() {
+        // the log's line comes from the panic hook (dk_plugin's log_panics)
+        thread_local!(static SEEN: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(vec![]) });
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic| {
+            SEEN.with_borrow_mut(|seen| seen.extend(panic.location().map(|at| at.line())));
+            before(panic);
+        }));
+        let mut kept = vec![];
+        let result = caught(|| -> Result<(), Error> {
+            kept.push(1);
+            panic!("secret=token123")
+        });
+        assert_eq!((result, kept), (Err(panicked()), vec![1]));
+        assert_eq!(SEEN.take(), [line!() - 3]);
+
+        assert_eq!(caught(|| Ok(5)), Ok(5));
+        assert_eq!(
+            caught(|| Err::<(), _>(Error::refusal("no"))),
+            Err(Error::refusal("no"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_panicked_future_is_over_with_its_locks_and_borrows_released() {
+        let (lock, data) = (tokio::sync::Mutex::new(()), std::cell::RefCell::new(0));
+        let work = async |bug: bool| {
+            let _guard = lock.lock().await;
+            tokio::task::yield_now().await; // the panic comes in a later poll
+            let mut data = data.borrow_mut();
+            *data += 1;
+            assert!(!bug, "secret=token123");
+            Ok(*data)
+        };
+        assert_eq!(caught_async(work(true)).await, Err(panicked()));
+        assert!(lock.try_lock().is_ok() && data.try_borrow_mut().is_ok());
+        assert_eq!(caught_async(work(false)).await, Ok(2));
+        let refused = async { Err::<(), _>(Error::refusal("no")) };
+        assert_eq!(caught_async(refused).await, Err(Error::refusal("no")));
     }
 
     #[test]
