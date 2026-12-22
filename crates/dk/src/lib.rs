@@ -145,21 +145,23 @@ impl Error {
     /// name); [`fs::UNSAFE_PATH`] names no folder above its file, so it stays; anything else as it is.
     pub fn shown(&self) -> String {
         if self.is_os() && self.name() != fs::UNSAFE_PATH {
-            return match self.errno() {
-                Some(n) => strerror(n),
-                None => self.name().to_owned(),
-            };
+            return self.reason();
         }
         self.message().to_owned()
+    }
+
+    /// Why the system refused: glibc's text for the errno, else the error's name.
+    pub(crate) fn reason(&self) -> String {
+        match self.errno() {
+            Some(n) => strerror(n),
+            None => self.name().to_owned(),
+        }
     }
 
     /// Whether the system refused something: an errno, a system error's name or [`fs::UNSAFE_PATH`].
     pub fn is_os(&self) -> bool {
         let name = self.name();
-        self.errno().is_some()
-            || name == fs::UNSAFE_PATH
-            || name == "OSError"
-            || python_name_is_os(name)
+        self.errno().is_some() || name == fs::UNSAFE_PATH || python_name_is_os(name)
     }
 }
 

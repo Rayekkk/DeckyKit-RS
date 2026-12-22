@@ -990,21 +990,9 @@ fn blank(data: &[u8]) -> bool {
 
 /// `%Y%m%dT%H%M%SZ` of now, then 6 hex digits.
 fn stamp() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
+    let secs = crate::time::now_secs();
     let (days, rest) = (secs.div_euclid(86400), secs.rem_euclid(86400));
-    // civil from days (H. Hinnant)
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    let (year, month, day) = crate::time::civil(days);
     let (h, m, s) = (rest / 3600, rest / 60 % 60, rest % 60);
     format!(
         "{year:04}{month:02}{day:02}T{h:02}{m:02}{s:02}Z-{}",

@@ -847,10 +847,7 @@ fn saving(e: Error) -> Error {
     if !e.is_os() {
         return e;
     }
-    let why = match e.errno() {
-        Some(n) => crate::strerror(n),
-        None => e.name().to_owned(),
-    };
+    let why = e.reason();
     refusal(format!(
         "The release ZIP could not be saved to Downloads ({why})."
     ))
@@ -888,11 +885,8 @@ impl Place {
             });
         }
         let path = downloads_dir(&config.home).join(&release.name);
-        let existing = match fs::read_bytes(&path, release.size + 1, Some(false)) {
-            Ok(data) => Some(data),
-            Err(e) if e.errno() == Some(2) => None,
-            Err(_) => None, // unreadable, too long: never the verified release
-        };
+        // unreadable, too long: never the verified release
+        let existing = fs::read_bytes(&path, release.size + 1, Some(false)).ok();
         let verified = saved(config, closed, existing, release)?;
         Ok(Place {
             path,
@@ -1044,7 +1038,6 @@ mod root {
         let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
         let file = match nix::fcntl::openat(folder, name, flags, Mode::empty()) {
             Ok(file) => file,
-            Err(nix::Error::ENOENT) => return Ok(None),
             Err(_) => return Ok(None), // a link or worse: never the verified release; the write refuses it
         };
         let info = nix::sys::stat::fstat(&file).map_err(os)?;

@@ -264,7 +264,7 @@ fn argv_repr<S: AsRef<OsStr>>(argv: &[S]) -> String {
 }
 
 /// A timeout given in seconds, as the messages show it.
-fn seconds(timeout: Duration) -> String {
+pub(crate) fn seconds(timeout: Duration) -> String {
     let secs = timeout.as_secs_f64();
     match secs.fract() == 0.0 {
         true => format!("{secs:.0}"),

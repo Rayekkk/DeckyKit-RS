@@ -311,9 +311,7 @@ fn text_map(lexer: &mut Lexer, depth: usize, top: bool) -> Result<Map, Damaged> 
 }
 
 fn read(path: &Path) -> Option<Vec<u8>> {
-    crate::fs::read_bytes(path, MAX_BYTES, None)
-        .ok()
-        .filter(|data| data.len() <= MAX_BYTES)
+    crate::fs::read_bytes(path, MAX_BYTES, None).ok()
 }
 
 /// Steam's folder in a home folder.

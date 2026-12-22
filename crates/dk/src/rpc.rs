@@ -265,12 +265,7 @@ impl Call {
         if let Some(ready) = b.ready.as_ref().filter(|r| !r.is_set())
             && tokio::time::timeout(b.wait, ready.wait()).await.is_err()
         {
-            let secs = b.wait.as_secs_f64();
-            let secs = if secs.fract() == 0.0 {
-                format!("{secs:.0}")
-            } else {
-                secs.to_string()
-            };
+            let secs = crate::process::seconds(b.wait);
             (b.log)(
                 dk_plugin::Level::Error,
                 &format!("{name}: the plugin did not finish starting within {secs} s"),
