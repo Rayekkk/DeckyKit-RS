@@ -191,6 +191,27 @@ os._exit(1)
 
         asyncio.run(run())
 
+    def test_an_unload_step_that_takes_too_long_is_named_in_the_log(self):
+        program = self.root / "hangs.py"
+        program.write_text(f"#!{sys.executable}\n" + """import json, os, socket, time
+server = socket.socket(socket.AF_UNIX)
+server.bind(os.environ["DRL_PLUGIN_SOCKET"])
+server.listen()
+connection, _ = server.accept()
+call = json.loads(connection.makefile().readline())
+connection.sendall(json.dumps({"type": 1, "id": call["id"], "success": True, "res": 1}).encode() + b"\\n")
+time.sleep(8)  # the unload step gets no answer
+""", encoding="utf-8")
+
+        async def run():
+            wrapper = self.plugin(program=program).start()
+            await asyncio.wait_for(wrapper.execute_method("echo"), CALL)
+            await wrapper.stop()
+
+        asyncio.run(run())
+        logs = "".join(p.read_text(encoding="utf-8") for p in (self.root / "homebrew" / "logs" / NAME).glob("*.log"))
+        self.assertIn("the backend's unload step: TimeoutError", logs)
+
     def test_the_next_backend_waits_for_a_copy_of_the_earlier_one(self):
         async def run(uninstall):
             wrapper = self.plugin().start()

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### 🐛 Fixed
+- **Shim:** an unload or uninstall step that gives no answer in 4 seconds is logged as `TimeoutError`; before, the line ended
+  after "step:". A plugin copies `main.py` when it moves to this version.
+
 ## [0.6.0] - 2026-12-22
 
 ### ✨ Added
