@@ -245,8 +245,11 @@ What `useKeptState` does:
 - The panel comes back as it was after a menu, a cancelled dialog and a dialog that opened another one. After a `Select` the
   focus is on it again. A panel closed in any other way starts with the initial values.
 - `setPage` works from the unmounted panel too, for example in `onOK` or after a call that ends later: the new page wins. It
-  does nothing only when the user has closed the panel since. A plain `useState` still loses such a change, so what a choice
-  or a dialog changes belongs in `useKeptState`, a module or the backend.
+  does nothing once the user has closed the panel, also when it is open again: a late answer moves nobody to another page. A
+  plain `useState` still loses such a change, so what a choice or a dialog changes belongs in `useKeptState`, a module or the
+  backend.
+- The first change of a `useKeptState` in the panel that is back ends the return: what no part has taken by then is dropped.
+- In a window of `openWindow` it is a plain `useState`, so a `Select` or a `confirmAction` there leaves the panel's page alone.
 - A dialog may stay open for any time. The panel must be back within 10 minutes of a menu opening or a dialog closing;
   later it starts with the initial values, so a menu left with the Steam button does not decide what opens an hour later.
 - Only `Select`, `confirmAction` and `openWindow` do this. A plain `showModal` or `DropdownItem` closes the panel's page.

@@ -34,7 +34,7 @@ export declare function Switch({ checked, onChange, ...props }: Omit<ToggleField
 }): import("react").JSX.Element;
 /** useState for what must survive a Select's menu, confirmAction and openWindow, such as the open page: `key` is its name in
  *  this plugin. A panel closed in any other way starts with `initial`. A set from the unmounted panel (a dialog's onOK, a
- *  call that ends later) reaches the panel mounted now or the one that comes back; only a panel the user closed drops it. */
+ *  call that ends later) reaches the panel that came back or will come back, never one the user opened afresh since. */
 export declare function useKeptState<T>(key: string, initial: T): [T, Dispatch<SetStateAction<T>>];
 /** DropdownItem for a panel with useKeptState: after its menu the focus is on it again. `label` is unique on the page. */
 export declare function Select({ label, onChange, ...props }: Omit<DropdownItemProps, "label" | "onMenuWillOpen"> & {

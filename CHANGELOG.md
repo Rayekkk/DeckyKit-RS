@@ -18,7 +18,8 @@
   set, which takes half the disk space (407 instead of 912 MB for DeckyLS); a build after a change takes 8 s instead of 4 s.
   Releases stay the same.
 - **Tests:** the `ToggleField` of `frontend_harness.cjs` moves by itself when pressed, as Steam's does. A test that expects a
-  plain `ToggleField` back in its place after a refused change now fails: use `Switch`. A state set from a panel closed by `remount()` is ignored, as in React.
+  plain `ToggleField` back in its place after a refused change now fails: use `Switch`. A state set from a panel closed by
+  `remount()` is ignored, as in React. `createContext` and `useContext`, which `frontend/ui` needs now, are there too.
 
 ### 🐛 Fixed
 - **Shim:** an unload or uninstall step that gives no answer in 4 seconds is logged as `TimeoutError`; before, the line ended

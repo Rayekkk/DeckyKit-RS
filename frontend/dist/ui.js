@@ -25,7 +25,7 @@ import { jsx as _jsx, Fragment as _Fragment, jsxs as _jsxs } from "react/jsx-run
 // Deliberately not here: which page is open (useKeptState only holds it), polling and RPC (result.ts), i18n, plugin icons, Steam focus outside the panel.
 import { toaster } from "@decky/api";
 import { ButtonItem, ConfirmModal, DropdownItem, ErrorBoundary, Field, Focusable, PanelSection, PanelSectionRow, showModal, Spinner, ToggleField } from "@decky/ui";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 /** The one palette of every panel and graph: no plugin writes its own hex colors. */
 export const colors = {
     // The default accent (Steam's blue): the curve, a live state, the frame of a graph being edited. A plugin may keep its
@@ -67,67 +67,94 @@ export function Switch({ checked, onChange, ...props }) {
 }
 // Steam draws a dropdown's menu and a dialog outside the Quick Access menu and hides that one: Decky unmounts the panel
 // (unless the plugin sets alwaysRender) and mounts it afresh once they close. So an unmount is that one when it comes this
-// soon after one opened, with the Quick Access menu hidden; leaving a page of a mounted panel happens with it in view.
+// soon after one opened and before the Quick Access menu is in view again. Its document may turn hidden only after the
+// unmount: Steam hides the view and tells Decky in the same step.
 const HIDDEN_WITHIN_MS = 5000;
 // How long the panel may be away after a menu opened or a dialog closed: time to read the longest menu in peace, while a
 // panel that did not come back then (the Steam button, a game) starts anew later. An open dialog has no limit.
 const AWAY_MS = 10 * 60000;
 const NONE = { at: -Infinity };
 let opened = NONE, leftAt = -Infinity;
-const kept = new Map(); // the unmounted panel's values
+const kept = new Map(); // the unmounted panel's
 const mounted = new Map();
-const comesBack = (key) => kept.has(key) && Date.now() - leftAt < AWAY_MS;
+const comesBack = (key) => Date.now() - leftAt < AWAY_MS ? kept.get(key) : undefined;
+/** Inside a window of openWindow, which is no part of the panel: its useKeptState is a plain useState. */
+const InWindow = createContext(false);
 /** Before a menu (with the document its dropdown is in) or a dialog opens. The answer is for a dialog, which knows when it
- *  closes; a menu does not. */
+ *  closes; a menu is over once that document is in view again. */
 function leavePanel(menu = false, panel) {
     if (mounted.size)
         kept.clear(); // what an earlier one left and no page took; not when a dialog opens the next one
-    const mine = opened = { at: Date.now(), menu, panel };
+    const mine = opened = { at: Date.now(), menu };
     leftAt = mine.at;
+    panel?.addEventListener("visibilitychange", function back() {
+        if (panel.hidden)
+            return;
+        panel.removeEventListener("visibilitychange", back);
+        if (opened === mine)
+            opened = NONE;
+    });
     return () => {
         leftAt = Date.now();
         if (opened === mine)
             opened = NONE;
     };
 }
-/** useState for what must survive a Select's menu, confirmAction and openWindow, such as the open page: `key` is its name in
- *  this plugin. A panel closed in any other way starts with `initial`. A set from the unmounted panel (a dialog's onOK, a
- *  call that ends later) reaches the panel mounted now or the one that comes back; only a panel the user closed drops it. */
-export function useKeptState(key, initial) {
-    const [value, setValue] = useState(() => comesBack(key) ? kept.get(key) : initial);
-    const last = useRef(value);
-    last.current = value;
+/** useKeptState, and React's own setter for a Select: its focus is no change of the page. */
+function useKept(key, initial) {
+    const inWindow = useContext(InWindow);
+    const [part] = useState(() => ({ visit: {}, value: initial, ...(inWindow ? undefined : comesBack(key)) }));
+    const [value, setValue] = useState(() => part.value);
+    part.value = value;
     useEffect(() => {
+        if (inWindow)
+            return;
         if (opened.menu)
             opened = NONE; // back after it
-        if (comesBack(key)) {
-            const now = kept.get(key); // may be newer than the first render
-            setValue(() => now);
+        const now = comesBack(key); // may be newer than the first render
+        if (now) {
+            part.visit = now.visit;
+            setValue(() => now.value);
         }
         kept.delete(key);
-        mounted.set(key, setValue);
+        part.set = setValue;
+        mounted.set(key, part);
         return () => {
-            if (mounted.get(key) === setValue)
+            if (mounted.get(key) === part)
                 mounted.delete(key);
-            if (Date.now() - opened.at < HIDDEN_WITHIN_MS && opened.panel?.hidden !== false)
-                kept.set(key, last.current);
+            if (Date.now() - opened.at < HIDDEN_WITHIN_MS)
+                kept.set(key, { visit: part.visit, value: part.value });
             else
                 kept.clear(); // closed by the user: nothing waits for a part that was not drawn since the menu
         };
     }, []);
     const set = useCallback(next => {
-        const panel = mounted.get(key);
-        if (panel || !kept.has(key))
-            (panel ?? setValue)(next);
-        else
-            kept.set(key, typeof next === "function" ? next(kept.get(key)) : next);
+        const now = [mounted.get(key), kept.get(key)].find(p => p?.visit === part.visit);
+        if (!now)
+            return setValue(next); // React ignores it when the panel is gone
+        const changed = typeof next === "function" ? next(now.value) : next;
+        if (!now.set)
+            now.value = changed;
+        else {
+            // The panel is back and moves on: what no part took by now would turn up on another page.
+            if (!Object.is(changed, now.value))
+                kept.clear();
+            now.set(next);
+        }
     }, []);
+    return [value, set, setValue];
+}
+/** useState for what must survive a Select's menu, confirmAction and openWindow, such as the open page: `key` is its name in
+ *  this plugin. A panel closed in any other way starts with `initial`. A set from the unmounted panel (a dialog's onOK, a
+ *  call that ends later) reaches the panel that came back or will come back, never one the user opened afresh since. */
+export function useKeptState(key, initial) {
+    const [value, set] = useKept(key, initial);
     return [value, set];
 }
 /** DropdownItem for a panel with useKeptState: after its menu the focus is on it again. `label` is unique on the page. */
 export function Select({ label, onChange, ...props }) {
     const ref = useRef(null);
-    const [wasOpen, setOpen] = useKeptState(`select:${label}`, false);
+    const [wasOpen, , setOpen] = useKept(`select:${label}`, false);
     useEffect(() => {
         if (!wasOpen)
             return;
@@ -219,7 +246,8 @@ const Boundary = ErrorBoundary;
 /** What openWindow shows; Steam adds closeModal. Decky guards a plugin's panel this way, but not its windows. */
 export function GuardedWindow({ name, draw, closeModal, onClosed }) {
     useEffect(() => onClosed, []);
-    const content = _jsx(WindowContent, { draw: draw, close: closeModal }); // its own component: draw() runs inside the boundary
+    // its own component: draw() runs inside the boundary
+    const content = _jsx(InWindow.Provider, { value: true, children: _jsx(WindowContent, { draw: draw, close: closeModal }) });
     return Boundary
         ? _jsx(Boundary, { fallback: () => _jsx(WindowFailed, { name: name, close: closeModal }), children: content }) : content;
 }

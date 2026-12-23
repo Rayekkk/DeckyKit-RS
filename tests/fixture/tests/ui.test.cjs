@@ -84,11 +84,20 @@ const keptPanel = () => {
   const t = setup(), controller = new t.x.UpdateController({ check: async () => available, download: async () => zip, channels: true }, 'x');
   const view = () => t.show('KeptPanel', { controller });
   // Decky unmounts the panel because Steam hides the Quick Access menu, and mounts it when that is back.
-  const again = () => { panel.hidden = true; t.h.unmount(); panel.hidden = false; return t.h.remount({ C: t.x.KeptPanel, p: { controller } }); };
+  const again = late => {
+    if (!late) turn(true);
+    t.h.unmount();
+    turn(true);
+    const tree = t.h.remount({ C: t.x.KeptPanel, p: { controller } });
+    turn(false);
+    return tree;
+  };
   // With alwaysRender only a page goes, while the Quick Access menu is in view.
-  const leave = () => { panel.hidden = false; t.h.unmount(); return t.h.remount({ C: t.x.KeptPanel, p: { controller } }); };
-  const panel = { hidden: false };  // the Quick Access menu's document
-  const menu = label => { openMenu(view(), label, panel); view(); panel.hidden = true; };
+  const leave = () => { turn(true); turn(false); t.h.unmount(); return t.h.remount({ C: t.x.KeptPanel, p: { controller } }); };
+  // The Quick Access menu's document. `late`: it turns hidden only after Decky has unmounted the panel.
+  const panel = Object.assign(new EventTarget(), { hidden: false });
+  const turn = hidden => { if (panel.hidden !== hidden) { panel.hidden = hidden; panel.dispatchEvent(new Event('visibilitychange')); } };
+  const menu = label => { openMenu(view(), label, panel); view(); };
   return { ...t, controller, view, again, leave, menu };
 };
 
@@ -104,6 +113,14 @@ test('a panel Decky unmounted for a dropdown\'s menu comes back as it was; close
   p.menu('HDR');
   p.h.advance(5000);
   assert.equal(p.again().props.title, 'main false 0', 'the menu unmounted nothing (alwaysRender): a later close is not its own');
+});
+
+test('a panel unmounted before the Quick Access menu turns hidden comes back as it was too', () => {
+  const p = keptPanel();
+  p.view().props.show();
+  p.menu('HDR');
+  p.h.advance(300);
+  assert.equal(p.again('late').props.title, 'main true 0');
 });
 
 test('alwaysRender: a page left soon after a menu starts anew the next time', () => {
@@ -196,6 +213,59 @@ test('a page set from the unmounted panel wins, before and after the panel is ba
   late.h.unmount();
   old.open();
   assert.equal(late.again().props.title, 'main false 0', 'the user closed the panel: it starts anew');
+  old.open();
+  assert.equal(late.view().props.title, 'main false 0', 'and stays where the user is now');
+});
+
+test('a page change ends the return: what no part took does not turn up on another page', () => {
+  const p = keptPanel();
+  p.view().props.show();
+  p.menu('HDR');
+  p.h.unmount();
+  // The panel is back, still loading: nothing draws the dropdown yet.
+  const Loading = () => { const [page, setPage] = p.x.useKeptState('page', null); return { type: 'Loading', props: { page, setPage } }; };
+  const Read = () => ({ type: 'Read', props: { opened: p.x.useKeptState('select:HDR', false)[0] } });
+  const loading = () => p.h.remount({ C: Loading, p: {} }).props;
+  const read = () => p.show('Probe', { C: Read, p: {} }).props.opened;
+  loading().setPage(null);
+  assert.equal(read(), true, 'the same page again: its dropdown still waits for the focus');
+  const q = keptPanel();
+  q.view().props.show();
+  q.menu('HDR');
+  q.h.unmount();
+  const Again = () => { const [page, setPage] = q.x.useKeptState('page', null); return { type: 'Loading', props: { page, setPage } }; };
+  q.h.remount({ C: Again, p: {} }).props.setPage('about');
+  const Other = () => ({ type: 'Read', props: { opened: q.x.useKeptState('select:HDR', false)[0] } });
+  assert.equal(q.show('Probe', { C: Other, p: {} }).props.opened, false, 'another page');
+});
+
+test('a Select and a question in a window of openWindow leave the panel\'s page alone', () => {
+  for (const used of [false, true]) {
+    const p = keptPanel();
+    p.view().props.show();
+    p.view().props.open();
+    p.view();
+    const [inWindow] = p.h.contexts;
+    p.x.openWindow('Editor', () => ({ type: 'Editor', props: {} }));
+    assert.equal(find(p.shown.at(-1), 'Provider').props.value, true);
+    p.view(); p.h.advance(300); p.h.unmount(); p.h.advance(60_000);
+    inWindow.value = true;  // the window's content
+    const Editor = () => { const [tab, setTab] = p.x.useKeptState('page', 'first'); return { type: 'Editor', props: { tab, setTab, children: p.x.Select({ label: 'Mode', rgOptions: [] }) } }; };
+    const editor = () => p.h.render({ C: Editor, p: {} });
+    assert.equal(editor().props.tab, 'first', 'not the panel\'s value of that name');
+    editor().props.setTab('second');
+    assert.equal(editor().props.tab, 'second');
+    if (used) {
+      find(editor(), 'DropdownItem', 'Mode').props.onMenuWillOpen(() => {});
+      find(editor(), 'DropdownItem', 'Mode').props.onChange?.({ data: 1 });
+      p.x.confirmAction('Discard?', 'Text.', 'Discard', () => {});
+      p.shown.at(-1).props.onOK();
+    }
+    p.h.advance(20_000);
+    p.h.unmount();
+    inWindow.value = false;
+    assert.equal(p.again().props.title, 'about true 0', used ? 'used' : 'only drawn');
+  }
 });
 
 test('Update channel leaves About open, on the chosen channel', async () => {
