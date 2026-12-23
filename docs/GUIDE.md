@@ -364,7 +364,7 @@ on: { push: {}, pull_request: {}, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   checks:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.6.0
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v1.0.0
 
 # .github/workflows/release.yml
 name: Release
@@ -372,7 +372,7 @@ on: { push: { tags: ["*.*.*"] } }
 permissions: { contents: read }
 jobs:
   release:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.6.0
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v1.0.0
     permissions: { contents: write, id-token: write, attestations: write }
 ```
 
@@ -409,7 +409,7 @@ Workflows of this repository that look at the plugins:
 
 ## Updates
 
-A new tag is made after CI is green and at least one plugin was built and tested against the commit. A 0.x minor
+A new tag is made after CI is green and at least one plugin was built and tested against the commit. A new major
 version may break; every breaking change is listed in the [changelog](../CHANGELOG.md) with how to move.
 
 ## What was tested

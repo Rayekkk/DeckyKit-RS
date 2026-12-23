@@ -49,16 +49,16 @@ A plugin adds DeckyKit-RS in three places, all at the same tag:
 
    ```toml
    [dependencies]
-   deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.6.0", version = "=0.6.0", features = ["update"] }
+   deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v1.0.0", version = "=1.0.0", features = ["update"] }
    ```
 
 2. `package.json`, then `npm install`:
 
    ```json
-   "devDependencies": { "@rayek/deckykit": "github:Rayekkk/DeckyKit-RS#v0.6.0" }
+   "devDependencies": { "@rayek/deckykit": "github:Rayekkk/DeckyKit-RS#v1.0.0" }
    ```
 
-3. `.github/workflows/checks.yml` and `release.yml` call `plugin-checks.yml` and `plugin-release.yml` at `@v0.6.0`
+3. `.github/workflows/checks.yml` and `release.yml` call `plugin-checks.yml` and `plugin-release.yml` at `@v1.0.0`
    (callers in [Checks and CI](docs/GUIDE.md#checks-and-ci)).
 
 Then copy the files a plugin must keep in its own folder (listed in [Checked copies](docs/GUIDE.md#checked-copies)).

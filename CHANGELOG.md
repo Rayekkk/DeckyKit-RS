@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.0.0] - 2026-12-24
 
 ### ✨ Added
 - **Panel:** `Switch` in `frontend/ui`, a `ToggleField` that goes back when its change failed. Steam's stays where it was
