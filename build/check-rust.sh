@@ -26,6 +26,8 @@ if [ $windows = 1 ] && [ -z "${CARGO_TARGET_DIR:-}" ]; then
     CARGO_TARGET_DIR="$(cygpath -m "$HOME")/.cache/DeckyKit-RS/target/$(cksum <<<"$PWD" | cut -d' ' -f1)"
     export CARGO_TARGET_DIR
 fi
+# Half the disk space for each workspace; a panic still has its file and line. A release build has neither of them anyway.
+export CARGO_INCREMENTAL="${CARGO_INCREMENTAL-0}" CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG-line-tables-only}"
 
 cargo fmt --all -- --check >/dev/null || failed+=("cargo fmt (run: cargo fmt --all in $root)")
 cargo clippy --workspace --all-targets --locked -q --target $musl -- "${lints[@]}" || failed+=("clippy (Linux)")

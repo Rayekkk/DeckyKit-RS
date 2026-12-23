@@ -18,6 +18,7 @@ case "$*" in
         echo "warning: function panicked is never used"
         [ "$CASE" = panics ] && echo "thread 'main' (7) panicked at src/main.rs:1:1:"
         echo "test result: ok. 5 passed"
+        echo "$CARGO_INCREMENTAL $CARGO_PROFILE_DEV_DEBUG" > "$ROOT/built-as"
         echo "$CARGO_TARGET_DIR" > "$ROOT/built-in" ;;
 esac
 """
@@ -46,7 +47,8 @@ class RootTests(unittest.TestCase):
 
     def check(self, case, **more):
         env = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}", "ROOT": str(self.root), "CASE": case}
-        env.pop("CARGO_TARGET_DIR", None)
+        for name in ("CARGO_TARGET_DIR", "CARGO_INCREMENTAL", "CARGO_PROFILE_DEV_DEBUG"):
+            env.pop(name, None)
         return subprocess.run(["bash", str(SCRIPT), str(self.root / "work")], env={**env, **more}, capture_output=True,
                               text=True)
 
@@ -67,6 +69,13 @@ class RootTests(unittest.TestCase):
         self.assertRegex(built_in.read_text(encoding="utf-8"), r"^/my home/\.cache/DeckyKit-RS/target/\d+\n$")
         self.check("passes", HOME="/my home", CARGO_TARGET_DIR="/mine")
         self.assertEqual(built_in.read_text(encoding="utf-8"), "/mine\n")
+
+    def test_builds_small_unless_told_otherwise(self):
+        for given, built in (({}, "0 line-tables-only\n"),
+                             ({"CARGO_INCREMENTAL": "1", "CARGO_PROFILE_DEV_DEBUG": "full"}, "1 full\n")):
+            with self.subTest(built):
+                self.check("passes", **given)
+                self.assertEqual((self.root / "built-as").read_text(encoding="utf-8"), built)
 
 
 if __name__ == "__main__":

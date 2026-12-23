@@ -14,6 +14,9 @@
   `useKeptState` instead of `useState`; a plugin with `alwaysRender` changes nothing.
 - **Panel:** Rayek's store in About shows "Switching store…" and an error also when the dialog had unmounted the panel.
 - **Panel:** `Check automatically` and `Hide update banner` are a `Switch`.
+- **Checks:** `check-rust.sh` builds with `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=line-tables-only` unless they are
+  set, which takes half the disk space (407 instead of 912 MB for DeckyLS); a build after a change takes 8 s instead of 4 s.
+  Releases stay the same.
 - **Tests:** the `ToggleField` of `frontend_harness.cjs` moves by itself when pressed, as Steam's does. A test that expects a
   plain `ToggleField` back in its place after a refused change now fails: use `Switch`. A state set from a panel closed by `remount()` is ignored, as in React.
 
