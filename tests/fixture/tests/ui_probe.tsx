@@ -11,7 +11,7 @@ export * from "@rayek/deckykit/frontend/tabs";
 /** Renders `C` with `p` as a component of its own, so its hooks keep their state between renders. */
 export const Probe: FC<{ C: FC<any>; p: object }> = ({ C, p }) => <C {...p} />;
 
-/** A plugin's panel with an About page and a part that can be opened, both kept while a Select's menu is open. */
+/** A plugin's panel with an About page and a part that can be opened, both kept while a menu or a dialog is open. */
 export const KeptPanel: FC<{ controller: any }> = ({ controller }) => {
   const [page, setPage] = useKeptState<"about" | null>("page", null);
   const [more, setMore] = useKeptState("more", false);

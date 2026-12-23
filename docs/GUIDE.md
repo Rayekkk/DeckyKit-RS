@@ -223,24 +223,36 @@ Decky's SIGKILL. When Decky itself crashed or was killed, the shim stops the plu
 The panel code ships compiled (`frontend/dist`, `.js` and `.d.ts`), because a plugin's TypeScript does not compile
 sources inside `node_modules` and CI installs with `--ignore-scripts`.
 
-### Switches and dropdowns
+### Switches, dropdowns and dialogs
 
-Two of Steam's controls need help in a panel, so `frontend/ui` has its own:
+Steam's controls need help in a panel, so `frontend/ui` has its own:
 
 - `Switch` instead of `ToggleField`. Steam's moves by itself when pressed and follows `checked` only when that changes, so
   after a refused change it would show the wrong state. `onChange` gives a promise that ends once the outcome is known and
   `checked` is up to date: `onChange={on => save(on)}`, not `on => void save(on)`.
-- `Select` instead of `DropdownItem`, with `useKeptState` for the open page and opened parts. Decky unmounts the panel while
-  a dropdown's menu is open, unless the plugin sets `alwaysRender`, so a page kept in `useState` is gone after a choice:
+- `Select` instead of `DropdownItem`, and `confirmAction` or `openWindow` instead of `showModal`, with `useKeptState` for the
+  open page and opened parts. Decky unmounts the panel while a menu or a dialog is open, unless the plugin sets
+  `alwaysRender`, so a page kept in `useState` is gone afterwards:
 
   ```tsx
   const [page, setPage] = useKeptState<"about" | null>("page", null);
   ```
 
-  The Update channel of About is a `Select`, so a plugin needs this for its page even without a dropdown of its own. What a
-  choice changes belongs in the backend or a module: `onChange` may run in the unmounted panel, whose state is gone.
+  About has a `Select` and a dialog of its own, so a plugin needs this for its page even without others.
 
-The `ToggleField` of `tests/frontend_harness.cjs` behaves like Steam's, so a test sees a switch left in the wrong place.
+What `useKeptState` does:
+
+- The panel comes back as it was after a menu, a cancelled dialog and a dialog that opened another one. After a `Select` the
+  focus is on it again. A panel closed in any other way starts with the initial values.
+- `setPage` works from the unmounted panel too, for example in `onOK` or after a call that ends later: the new page wins. It
+  does nothing only when the user has closed the panel since. A plain `useState` still loses such a change, so what a choice
+  or a dialog changes belongs in `useKeptState`, a module or the backend.
+- A dialog may stay open for any time. The panel must be back within 10 minutes of a menu opening or a dialog closing;
+  later it starts with the initial values, so a menu left with the Steam button does not decide what opens an hour later.
+- Only `Select`, `confirmAction` and `openWindow` do this. A plain `showModal` or `DropdownItem` closes the panel's page.
+
+The `ToggleField` of `tests/frontend_harness.cjs` behaves like Steam's, so a test sees a switch left in the wrong place. Such
+a test calls `render()` between the press and the answer, as React would draw there.
 
 ### Update channels
 

@@ -5,15 +5,17 @@
 ### ✨ Added
 - **Panel:** `Switch` in `frontend/ui`, a `ToggleField` that goes back when its change failed. Steam's stays where it was
   pressed until the panel is opened again. Use it for every toggle, with an `onChange` that gives a promise.
-- **Panel:** `Select` and `useKeptState` in `frontend/ui` keep the open page and the focus when Decky unmounts the panel for a
-  dropdown's menu: [switches and dropdowns](docs/GUIDE.md#switches-and-dropdowns).
+- **Panel:** `useKeptState` in `frontend/ui` keeps the open page when Decky unmounts the panel for the menu of a `Select`,
+  `confirmAction` or `openWindow`, and a page set meanwhile wins. `Select` is a `DropdownItem` that also takes the focus
+  back: [switches, dropdowns and dialogs](docs/GUIDE.md#switches-dropdowns-and-dialogs).
 
 ### 🔧 Changed
 - **Panel:** `Update channel` in About is a `Select`. About stays open after a choice once the plugin keeps its page in
   `useKeptState` instead of `useState`; a plugin with `alwaysRender` changes nothing.
+- **Panel:** Rayek's store in About shows "Switching store…" and an error also when the dialog had unmounted the panel.
 - **Panel:** `Check automatically` and `Hide update banner` are a `Switch`.
 - **Tests:** the `ToggleField` of `frontend_harness.cjs` moves by itself when pressed, as Steam's does. A test that expects a
-  plain `ToggleField` back in its place after a refused change now fails: use `Switch`.
+  plain `ToggleField` back in its place after a refused change now fails: use `Switch`. A state set from a panel closed by `remount()` is ignored, as in React.
 
 ### 🐛 Fixed
 - **Shim:** an unload or uninstall step that gives no answer in 4 seconds is logged as `TimeoutError`; before, the line ended

@@ -1,5 +1,5 @@
 import { ButtonItem, type DropdownItemProps, type ShowModalProps, type ToggleFieldProps } from "@decky/ui";
-import { ComponentProps, ReactElement, ReactNode } from "react";
+import { ComponentProps, Dispatch, ReactElement, ReactNode, SetStateAction } from "react";
 /** The one palette of every panel and graph: no plugin writes its own hex colors. */
 export declare const colors: {
     readonly accent: "#66c0f4";
@@ -32,11 +32,12 @@ export declare const ActionButton: (props: ComponentProps<typeof ButtonItem>) =>
 export declare function Switch({ checked, onChange, ...props }: Omit<ToggleFieldProps, "onChange"> & {
     onChange(on: boolean): Promise<unknown>;
 }): import("react").JSX.Element;
-/** useState for what must survive a Select's menu, such as the open page: `key` is its name in this plugin. A panel closed
- *  in any other way starts with `initial`. A set from the unmounted panel (a Select's onChange) is lost, as in React. */
-export declare function useKeptState<T>(key: string, initial: T): [T, import("react").Dispatch<import("react").SetStateAction<T>>];
+/** useState for what must survive a Select's menu, confirmAction and openWindow, such as the open page: `key` is its name in
+ *  this plugin. A panel closed in any other way starts with `initial`. A set from the unmounted panel (a dialog's onOK, a
+ *  call that ends later) reaches the panel mounted now or the one that comes back; only a panel the user closed drops it. */
+export declare function useKeptState<T>(key: string, initial: T): [T, Dispatch<SetStateAction<T>>];
 /** DropdownItem for a panel with useKeptState: after its menu the focus is on it again. `label` is unique on the page. */
-export declare function Select({ label, ...props }: Omit<DropdownItemProps, "label" | "onMenuWillOpen"> & {
+export declare function Select({ label, onChange, ...props }: Omit<DropdownItemProps, "label" | "onMenuWillOpen"> & {
     label: string;
 }): import("react").JSX.Element;
 /** A 24×24 stroke icon (paths only) that takes Steam's text and focus color. */
@@ -88,7 +89,8 @@ export declare const detailsRows: (shown: boolean, toggle: () => void, rows: Arr
 /**
  * Asks first: only for actions that delete data, close apps or the game, can drop a connection, raise hardware limits
  * or flash firmware (UI.md §6). `title` is a question, `ok` repeats its verb ("Delete", "Allow 30 W"), never "OK".
- * The dialog hides the Quick Access menu, so `onOK` usually runs unseen: report its outcome with notify().
+ * The dialog hides the Quick Access menu, so `onOK` usually runs unseen: report its outcome with notify(). What the panel
+ * holds with useKeptState is there again after it.
  * `description` may be a node (e.g. lines kept with white-space: pre-line); it reaches the dialog as it is.
  * `onCancel` also runs when the dialog is closed with B (e.g. to put a toggle back); `show` is the plugin's own
  * showModal when it tracks its dialogs.
@@ -101,10 +103,11 @@ export declare const confirmAction: (title: string, description: ReactNode, ok: 
 /** A toast titled with the module ("Fan Control", "DeckyEQ"); longer than one sentence stays 5 s. Never throws. */
 export declare const notify: (title: string, body: string) => void;
 /** What openWindow shows; Steam adds closeModal. Decky guards a plugin's panel this way, but not its windows. */
-export declare function GuardedWindow({ name, draw, closeModal }: {
+export declare function GuardedWindow({ name, draw, closeModal, onClosed }: {
     name: string;
     draw(close: () => void): ReactElement;
     closeModal?(): void;
+    onClosed?(): void;
 }): import("react").JSX.Element;
 /** showModal for a window with content of the plugin's own (an editor, a wizard). `name` titles the toast if it fails. */
 export declare const openWindow: (name: string, draw: (close: () => void) => ReactElement, props?: ShowModalProps) => import("@decky/ui").ShowModalResult;

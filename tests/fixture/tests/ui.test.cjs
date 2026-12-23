@@ -61,18 +61,35 @@ test('Switch: a failed change goes back, a good one stays, and an earlier press 
   same(answers.map(a => a.on), [true, true, true, false, true, false]);
 });
 
+test('Switch: a value shown at once can be changed by another control before the answer', async () => {
+  const { show } = setup();
+  let checked = false;
+  const view = () => find(show('Switch', { label: 'Mute', checked, onChange: on => { checked = on; return new Promise(() => {}); } }), 'ToggleField').props;
+  view().onChange(true);
+  assert.equal(view().checked, true);
+  view();
+  checked = false;  // Back to defaults
+  assert.equal(view().checked, false);
+});
+
 /** Steam's menu of the dropdown `label` opens over the hidden Quick Access menu, and Decky unmounts the panel. */
-const openMenu = (tree, label) => {
+const openMenu = (tree, label, panel) => {
   let shown = 0;
+  const row = all(tree).find(n => n.type === 'div' && n.props.ref && find(n, 'DropdownItem', label));
+  row.props.ref.current = { ownerDocument: panel };
   all(tree).find(n => n.type === 'DropdownItem' && n.props.label === label).props.onMenuWillOpen(() => { shown++; });
   assert.equal(shown, 1, 'the menu opens');
 };
 const keptPanel = () => {
   const t = setup(), controller = new t.x.UpdateController({ check: async () => available, download: async () => zip, channels: true }, 'x');
   const view = () => t.show('KeptPanel', { controller });
-  const again = () => t.h.remount({ C: t.x.KeptPanel, p: { controller } });
-  const menu = label => { openMenu(view(), label); view(); };
-  return { ...t, controller, view, again, menu };
+  // Decky unmounts the panel because Steam hides the Quick Access menu, and mounts it when that is back.
+  const again = () => { panel.hidden = true; t.h.unmount(); panel.hidden = false; return t.h.remount({ C: t.x.KeptPanel, p: { controller } }); };
+  // With alwaysRender only a page goes, while the Quick Access menu is in view.
+  const leave = () => { panel.hidden = false; t.h.unmount(); return t.h.remount({ C: t.x.KeptPanel, p: { controller } }); };
+  const panel = { hidden: false };  // the Quick Access menu's document
+  const menu = label => { openMenu(view(), label, panel); view(); panel.hidden = true; };
+  return { ...t, controller, view, again, leave, menu };
 };
 
 test('a panel Decky unmounted for a dropdown\'s menu comes back as it was; closed otherwise it starts anew', () => {
@@ -87,6 +104,98 @@ test('a panel Decky unmounted for a dropdown\'s menu comes back as it was; close
   p.menu('HDR');
   p.h.advance(5000);
   assert.equal(p.again().props.title, 'main false 0', 'the menu unmounted nothing (alwaysRender): a later close is not its own');
+});
+
+test('alwaysRender: a page left soon after a menu starts anew the next time', () => {
+  const p = keptPanel();
+  p.view().props.show();
+  p.menu('HDR');
+  p.h.advance(1000);
+  assert.equal(p.leave().props.title, 'main false 0', 'left with B');
+  p.view().props.show();
+  p.menu('HDR');
+  find(p.view(), 'DropdownItem', 'HDR').props.onChange({ data: 1 });
+  assert.equal(p.again().props.title, 'main false 0', 'the choice itself opened another page');
+});
+
+test('a panel that did not come back after its menu starts anew later', () => {
+  for (const [minutes, title] of [[9, 'main true 0'], [11, 'main false 0']]) {
+    const p = keptPanel();
+    p.view().props.show();
+    p.menu('HDR');
+    p.h.unmount();
+    p.h.advance(minutes * 60_000);
+    assert.equal(p.again().props.title, title, `${minutes} min`);
+  }
+  const slow = keptPanel();
+  slow.view().props.show();
+  slow.menu('HDR');
+  const { onChange } = find(slow.view(), 'DropdownItem', 'HDR').props;
+  slow.h.unmount();
+  slow.h.advance(11 * 60_000);
+  onChange({ data: 1 });
+  assert.equal(slow.again().props.title, 'main true 0', 'chosen after a long time: the menu closed only now');
+  const p = keptPanel(), gone = p.view().props;
+  gone.show();
+  p.menu('HDR');
+  p.h.unmount();
+  gone.open();
+  assert.equal(p.again().props.title, 'about true 0', 'back on a page without the dropdown');
+  p.again();
+  const Read = () => ({ type: 'Read', props: { opened: p.x.useKeptState('select:HDR', false)[0] } });
+  assert.equal(p.h.remount({ C: Read, p: {} }).props.opened, false, 'closed since: the dropdown does not take the focus');
+});
+
+/** A dialog is open: the panel is unmounted, for longer than any limit. */
+const behindDialog = p => { p.view(); p.h.advance(300); p.h.unmount(); p.h.advance(3_600_000); };
+
+test('confirmAction and openWindow: the panel comes back on its page, however long they were open', () => {
+  const p = keptPanel();
+  p.view().props.open();
+  p.x.confirmAction('Reset?', 'Text.', 'Reset', () => {});
+  behindDialog(p);
+  p.shown.at(-1).props.onCancel();
+  assert.equal(p.again().props.title, 'about false 0', 'cancelled');
+  p.x.confirmAction('Reset?', 'Text.', 'Reset', () => p.x.openWindow('Editor', () => ({ type: 'Editor', props: {} })));
+  behindDialog(p);
+  p.shown.at(-1).props.onOK();
+  p.h.advance(60_000);
+  assert.equal(p.again().props.title, 'about false 0', 'after a window opened by the first one');
+  p.h.advance(1000);
+  assert.equal(p.again().props.title, 'main false 0', 'closed by the user');
+});
+
+test('a dialog that closed keeps nothing for a panel the user closes right after it', () => {
+  for (const button of ['onOK', 'onCancel']) {
+    const p = keptPanel();
+    p.view().props.open();
+    p.x.confirmAction('Reset?', 'Text.', 'Reset', () => {});
+    p.view();
+    p.shown.at(-1).props[button]();
+    assert.equal(p.again().props.title, 'main false 0', button);
+  }
+});
+
+test('a page set from the unmounted panel wins, before and after the panel is back', () => {
+  const p = keptPanel();
+  const gone = p.view().props;
+  gone.show();
+  p.x.confirmAction('Delete?', 'Text.', 'Delete', () => gone.open());
+  behindDialog(p);
+  p.shown.at(-1).props.onOK();
+  assert.equal(p.again().props.title, 'about true 0');
+  const late = keptPanel();
+  const old = late.view().props;
+  late.x.confirmAction('Delete?', 'Text.', 'Delete', () => {});
+  behindDialog(late);
+  late.shown.at(-1).props.onOK();
+  late.again();
+  old.open();
+  assert.equal(late.view().props.title, 'about false 0', 'an action that ended later');
+  late.again();
+  late.h.unmount();
+  old.open();
+  assert.equal(late.again().props.title, 'main false 0', 'the user closed the panel: it starts anew');
 });
 
 test('Update channel leaves About open, on the chosen channel', async () => {
@@ -696,6 +805,19 @@ test('Rayek\'s store: asks first, writes the address before the channel, then sh
   assert.ok(find(s.view(), 'Field', 'Selected'));
   assert.equal(s.button(), undefined, 'no button once selected');
   same(s.h.toasts.map(t => t.title), ["Rayek's store"]);
+});
+
+test('Rayek\'s store: a panel unmounted behind the question shows the outcome when it is back', async () => {
+  for (const [options, shown] of [[{}, 'Selected'], [{ fail: 'store' }, 'Could not complete']]) {
+    const s = store({ store: 0 }, options);
+    s.view(); await settle();
+    s.button().props.onClick(); s.view();
+    s.h.unmount(); s.h.advance(3_600_000);
+    s.shown.at(-1).props.onOK();
+    s.h.remount({ C: s.x.StoreSection, p: {} });
+    await settle();
+    assert.ok(find(s.view(), 'Field', shown), shown);
+  }
 });
 
 test('Rayek\'s store already selected (also with a trailing slash): no button, nothing written', async () => {

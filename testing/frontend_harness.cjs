@@ -64,7 +64,8 @@ function harness({ entry = 'src/index.tsx', component = 'Content', ui = {}, glob
   };
   const hooks = {
     useState(value) { const k = slot(); if (!slots.has(k)) slots.set(k, typeof value === 'function' ? value() : value);
-      return [slots.get(k), v => { writes++; slots.set(k, typeof v === 'function' ? v(slots.get(k)) : v); }]; },
+      const mine = life;  // React ignores a set from a panel that is gone
+      return [slots.get(k), v => { writes++; if (mine === life) slots.set(k, typeof v === 'function' ? v(slots.get(k)) : v); }]; },
     useCallback(fn, deps) { const k = slot(), old = slots.get(k); if (!old || !same(old.deps, deps)) slots.set(k, { fn, deps });
       return slots.get(k).fn; },
     useMemo(fn, deps) { const k = slot(), old = slots.get(k); if (!old || !same(old.deps, deps)) slots.set(k, { value: fn(), deps });
@@ -85,6 +86,7 @@ function harness({ entry = 'src/index.tsx', component = 'Content', ui = {}, glob
     return enter(`${parent?.id ?? ''}/${name}#${key == null ? turn : `key=${key}`}`, () => type(props ?? {}));
   };
   const toggles = new Map();
+  let life = 0;
   const toggle = (props, key) => {
     const id = `${frames[frames.length - 1]?.id ?? ''}/${key ?? props.label}`;
     const t = toggles.get(id) ?? { given: props.checked, shown: props.checked };
@@ -193,7 +195,7 @@ function harness({ entry = 'src/index.tsx', component = 'Content', ui = {}, glob
     emit(event, ...args) { (listeners.get(event) ?? []).forEach(fn => fn(...args)); },
     hide() { visible = false; }, show() { visible = true; },  // the Quick Access Menu closes / opens
     unmount() { for (const e of effects.values()) e.cleanup?.(); effects.clear(); },  // the menu closes
-    remount(props) { this.unmount(); slots.clear(); toggles.clear(); return render(props); },  // closed and opened again
+    remount(props) { this.unmount(); slots.clear(); toggles.clear(); life++; return render(props); },  // closed and opened again
     respond(name, value) { const call = take(name); call.resolve(value); return call; },
     fail(name, error = new Error('backend gone')) { const call = take(name); call.reject(error); return call; },
     /** Every pending timeout (with maxMs, only those set for at most that long), regardless of the clock. */

@@ -44,7 +44,7 @@ import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-run
 import { ConfirmModal, Field, Navigation, PanelSection, PanelSectionRow, showModal } from "@decky/ui";
 import { useEffect, useRef, useState } from "react";
 import { errorText } from "./result";
-import { ActionButton, Chevron, colors, confirmAction, Icon, infoRow, notify, Select, Switch } from "./ui";
+import { ActionButton, Chevron, colors, confirmAction, Icon, infoRow, notify, Select, Switch, useKeptState } from "./ui";
 // Per plugin, in the frontend ("1"/"0"): no name or blocked storage means the default, for this session only.
 const AUTO_KEY = "dk-updates-auto:", BANNER_KEY = "dk-updates-banner-hidden:", BETA_KEY = "dk-updates-beta:";
 const readFlag = (key, name, fallback) => {
@@ -420,9 +420,10 @@ const storeSelected = async () => {
 };
 /** Rayek's store: a button that makes it Decky's store channel, after the user confirms. */
 export function StoreSection() {
-    const [selected, setSelected] = useState(undefined);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
+    // Kept: the dialog's OK runs while Decky has the panel unmounted, and About is open again before the store is set.
+    const [selected, setSelected] = useKeptState("store:selected", undefined);
+    const [busy, setBusy] = useKeptState("store:busy", false);
+    const [error, setError] = useKeptState("store:error", "");
     useEffect(() => { storeSelected().then(setSelected, () => setSelected(false)); }, []);
     const use = async () => {
         setBusy(true);
