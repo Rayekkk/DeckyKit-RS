@@ -12,9 +12,9 @@ const plain = value => JSON.parse(JSON.stringify(value) ?? 'null');
 const same = (actual, expected, message) => assert.deepEqual(plain(actual), plain(expected), message);
 const GamepadButton = { OK: 1, CANCEL: 2, SECONDARY: 3, OPTIONS: 4, BUMPER_LEFT: 5, BUMPER_RIGHT: 6, TRIGGER_LEFT: 7,
   DIR_UP: 9, DIR_DOWN: 10, DIR_LEFT: 11, DIR_RIGHT: 12 };
-function setup(ui = {}) {
+function setup(ui = {}, options = {}) {
   const shown = [], modalProps = [];
-  const h = harness({ entry: 'tests/ui_probe.tsx', component: 'Probe',
+  const h = harness({ ...options, entry: 'tests/ui_probe.tsx', component: 'Probe',
     ui: { GamepadButton, showModal: (m, parent, props) => { shown.push(m); modalProps.push(props); }, ...ui } });
   const show = (C, p = {}) => h.render({ C: h.exports[C], p });
   return { h, show, shown, lastModalProps: () => modalProps.at(-1), x: h.exports };
@@ -98,7 +98,7 @@ const keptPanel = () => {
   const panel = Object.assign(new EventTarget(), { hidden: false });
   const turn = hidden => { if (panel.hidden !== hidden) { panel.hidden = hidden; panel.dispatchEvent(new Event('visibilitychange')); } };
   const menu = label => { openMenu(view(), label, panel); view(); };
-  return { ...t, controller, view, again, leave, menu };
+  return { ...t, controller, view, again, leave, menu, turn };
 };
 
 test('a panel Decky unmounted for a dropdown\'s menu comes back as it was; closed otherwise it starts anew', () => {
@@ -121,6 +121,14 @@ test('a panel unmounted before the Quick Access menu turns hidden comes back as 
   p.menu('HDR');
   p.h.advance(300);
   assert.equal(p.again('late').props.title, 'main true 0');
+});
+
+test('a panel closed right after it came back starts anew, also when its document never turns hidden', () => {
+  const p = keptPanel(), remount = () => p.h.remount({ C: p.x.KeptPanel, p: { controller: p.controller } }).props.title;
+  p.view().props.show();
+  p.menu('HDR');
+  assert.equal(remount(), 'main true 0');
+  assert.equal(remount(), 'main false 0');
 });
 
 test('alwaysRender: a page left soon after a menu starts anew the next time', () => {
@@ -161,6 +169,108 @@ test('a panel that did not come back after its menu starts anew later', () => {
   p.again();
   const Read = () => ({ type: 'Read', props: { opened: p.x.useKeptState('select:HDR', false)[0] } });
   assert.equal(p.h.remount({ C: Read, p: {} }).props.opened, false, 'closed since: the dropdown does not take the focus');
+});
+
+test('a panel opened afresh after a menu left long ago keeps its own late sets, and not the old ones', () => {
+  const p = keptPanel(), old = p.view().props;
+  old.show();
+  p.menu('HDR');
+  p.h.unmount();
+  p.h.advance(11 * 60_000);
+  p.again();
+  old.open();
+  const mine = p.view().props;
+  assert.equal(mine.title, 'main false 0');
+  p.x.confirmAction('Reset?', 'Text.', 'Reset', () => {});
+  p.view(); p.h.advance(300); p.h.unmount();
+  mine.open();
+  assert.equal(p.again().props.title, 'about false 0');
+});
+
+test('Select: the focus is on it again after its menu, once', () => {
+  const focused = [];
+  const node = (type, props) => ({ querySelector: () => ({ focus: () => focused.push(find(props.children, 'DropdownItem').props.label) }) });
+  const { h, x } = setup({}, { node }), C = () => x.Select({ label: 'HDR', rgOptions: [] });
+  find(h.render({ C, p: {} }), 'DropdownItem').props.onMenuWillOpen(() => {});
+  assert.equal(focused.length, 0);
+  h.remount({ C, p: {} });
+  assert.deepEqual(focused, ['HDR']);
+  h.advance(5000);
+  h.remount({ C, p: {} });
+  assert.equal(focused.length, 1);
+});
+
+test('useKeptState: a second set in the same handler builds on the first', () => {
+  const p = keptPanel();
+  const List = () => { const [list, setList] = p.x.useKeptState('list', null); return { type: 'List', props: { list, setList } }; };
+  const view = () => p.h.render({ C: List, p: {} }).props;
+  const { setList } = view();
+  setList(['a']);
+  setList(list => [...list, 'b']);
+  same(view().list, ['a', 'b']);
+});
+
+test('only the dropdown whose menu opened last takes the focus back', () => {
+  const p = keptPanel();
+  const { Select, useKeptState } = p.x;
+  const One = ({ label }) => Select({ label, rgOptions: [] });
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  openMenu(p.h.render({ C: One, p: { label: 'B' } }), 'B', doc);  // cancelled before the panel was gone
+  openMenu(p.h.render({ C: One, p: { label: 'A' } }), 'A', doc);
+  p.h.unmount();
+  const Read = () => ({ type: 'Read', props: { marks: ['A', 'B'].map(label => useKeptState(`select:${label}`, false)[0]) } });
+  same(p.h.remount({ C: Read, p: {} }).props.marks, [true, false]);
+});
+
+test('a question asked by a choice keeps the page, though the view shows up between the menu and the question', () => {
+  const p = keptPanel();
+  p.view().props.show();
+  p.menu('HDR');
+  const { onChange } = find(p.view(), 'DropdownItem', 'HDR').props;
+  onChange({ data: 1 });
+  p.x.confirmAction('Turn on?', 'Text.', 'Turn on', () => {});
+  p.turn(true); p.turn(false);
+  p.h.unmount();
+  p.h.advance(3_600_000);
+  p.shown.at(-1).props.onCancel();
+  assert.equal(p.again().props.title, 'main true 0');
+});
+
+test('alwaysRender: a dropdown left with its page does not take the focus the next time', () => {
+  const p = keptPanel(), doc = Object.assign(new EventTarget(), { hidden: false });
+  const Page = () => p.x.Select({ label: 'HDR', rgOptions: [] });
+  openMenu(p.h.render({ C: Page, p: {} }), 'HDR', doc);
+  p.h.render({ C: Page, p: {} });
+  doc.dispatchEvent(new Event('visibilitychange'));  // in view again
+  p.h.unmount();
+  const Read = () => ({ type: 'Read', props: { mark: p.x.useKeptState('select:HDR', false)[0] } });
+  assert.equal(p.h.remount({ C: Read, p: {} }).props.mark, false);
+});
+
+test('a dropdown in a window leaves the focus to the panel\'s dropdown of the same name', () => {
+  const p = keptPanel();
+  p.view().props.show();
+  p.menu('HDR');
+  p.h.unmount();
+  p.x.confirmAction('Turn on?', 'Text.', 'Turn on', () => {});
+  const [inWindow] = p.h.contexts;
+  inWindow.value = true;
+  p.h.remount({ C: () => p.x.Select({ label: 'HDR', rgOptions: [] }), p: {} });
+  p.h.unmount();
+  inWindow.value = false;
+  const Read = () => ({ type: 'Read', props: { mark: p.x.useKeptState('select:HDR', false)[0] } });
+  assert.equal(p.h.remount({ C: Read, p: {} }).props.mark, true);
+});
+
+test('a dialog that closes only after it opened the next one keeps the page for that one', () => {
+  const p = keptPanel();
+  p.view().props.show();
+  p.x.confirmAction('First?', 'Text.', 'Next', () => {});
+  p.x.confirmAction('Second?', 'Text.', 'Turn on', () => {});
+  p.shown[0].props.onCancel();
+  behindDialog(p);
+  p.shown[1].props.onCancel();
+  assert.equal(p.again().props.title, 'main true 0');
 });
 
 /** A dialog is open: the panel is unmounted, for longer than any limit. */

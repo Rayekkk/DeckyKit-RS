@@ -248,7 +248,10 @@ What `useKeptState` does:
   does nothing once the user has closed the panel, also when it is open again: a late answer moves nobody to another page. A
   plain `useState` still loses such a change, so what a choice or a dialog changes belongs in `useKeptState`, a module or the
   backend.
-- The first change of a `useKeptState` in the panel that is back ends the return: what no part has taken by then is dropped.
+- The first change of a `useKeptState` in the panel that is back ends the return: what no part has taken by then is dropped,
+  and a later set for a part that is not drawn yet as well. So keep values that change together in one component, above the
+  loading placeholder.
+- A late `setPage` reaches whatever page uses that key now, so a page for each game needs the game in its keys.
 - In a window of `openWindow` it is a plain `useState`, so a `Select` or a `confirmAction` there leaves the panel's page alone.
 - A dialog may stay open for any time. The panel must be back within 10 minutes of a menu opening or a dialog closing;
   later it starts with the initial values, so a menu left with the Steam button does not decide what opens an hour later.
