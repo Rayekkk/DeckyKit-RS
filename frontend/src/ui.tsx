@@ -68,8 +68,9 @@ export function Switch({ checked, onChange, ...props }:
 
 // Steam draws a dropdown's menu and a dialog outside the Quick Access menu and hides that one: Decky unmounts the panel
 // (unless the plugin sets alwaysRender) and mounts it afresh once they close. So an unmount is that one when it comes this
-// soon after one opened and before the Quick Access menu is in view again. Its document may turn hidden only after the
-// unmount: Steam hides the view and tells Decky in the same step.
+// soon after one opened and before the Quick Access menu is in view again. Measured on a Legion Go 2 (SteamOS 3.9.10):
+// about 0.3 s after the opening its document turns hidden, and 1 to 4 ms later the panel is unmounted. Either order works.
+// A menu cancelled in the first 0.25 s unmounts nothing, so a panel the user closes within this limit still keeps its page.
 const HIDDEN_WITHIN_MS = 5000;
 // How long the panel may be away after a menu opened or a dialog closed: time to read the longest menu in peace, while a
 // panel that did not come back then (the Steam button, a game) starts anew later. An open dialog has no limit.
