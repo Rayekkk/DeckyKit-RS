@@ -1,6 +1,6 @@
 // Test-only component for harness.test.cjs: props, keep, ui, modules, Decky events, QAM visibility, timers.
 import { addEventListener, callable, removeEventListener } from "@decky/api";
-import { ButtonItem, Note, useQuickAccessVisible } from "@decky/ui";
+import { ButtonItem, Note, ToggleField, useQuickAccessVisible } from "@decky/ui";
 import { FC, useEffect, useState } from "react";
 import { greet } from "./stubbed";
 import { errorText } from "@rayek/deckykit/frontend/result";
@@ -34,6 +34,8 @@ export const Caller: FC = () => {
   void callable<[unknown], unknown>("get_state")(() => 1);
   return null;
 };
+
+export const Toggles: FC<{ on: boolean }> = ({ on }) => <><ToggleField label="A" checked={on} /><ToggleField label="B" checked={on} /></>;
 
 export const Spinning: FC = () => {
   useEffect(() => {

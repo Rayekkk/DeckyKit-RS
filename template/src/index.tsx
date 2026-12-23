@@ -3,9 +3,9 @@
 //
 // The panel: one toggle, kept by the Rust backend (backend/src/main.rs).
 import { callable, definePlugin } from "@decky/api";
-import { PanelSection, PanelSectionRow, ToggleField, staticClasses } from "@decky/ui";
+import { PanelSection, PanelSectionRow, staticClasses } from "@decky/ui";
 import { Result, settle } from "@rayek/deckykit/frontend/result";
-import { statusPlaceholder } from "@rayek/deckykit/frontend/ui";
+import { statusPlaceholder, Switch } from "@rayek/deckykit/frontend/ui";
 import { FC, useEffect, useState } from "react";
 
 type State = { on: boolean };
@@ -26,8 +26,8 @@ const Panel: FC = () => {
   return (
     <PanelSection>
       <PanelSectionRow>
-        <ToggleField label="Example toggle" description={error || undefined} checked={state.on}
-          onChange={value => void run(setOn(value))} />
+        <Switch label="Example toggle" description={error || undefined} checked={state.on}
+          onChange={value => run(setOn(value))} />
       </PanelSectionRow>
     </PanelSection>
   );

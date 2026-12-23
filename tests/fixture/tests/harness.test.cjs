@@ -153,6 +153,19 @@ test("@decky/api's useQuickAccessVisible follows hide() and show() like @decky/u
   assert.ok(findText(h.render(), 'shown'));
 });
 
+test("Steam's ToggleField moves by itself and follows `checked` only when that changes", () => {
+  const h = other({ component: 'Toggles' });
+  const shown = (props, label = 'A') => all(h.render(props)).filter(n => n.type === 'ToggleField').find(n => n.props.label === label).props;
+  shown({ on: false }).onChange(true);
+  assert.equal(shown({ on: false }).checked, true, 'a refused change leaves it where the press put it');
+  assert.equal(shown({ on: false }, 'B').checked, false, 'only that one');
+  assert.equal(shown({ on: true }).checked, true);
+  assert.equal(shown({ on: false }).checked, false, 'it follows a change');
+  shown({ on: false }).onChange(true);
+  h.unmount();
+  assert.equal(all(h.remount({ on: false })).find(n => n.type === 'ToggleField').props.checked, false, 'mounted afresh');
+});
+
 test('fire(maxMs) runs only timeouts set for at most that long', () => {
   const h = other();
   h.render({ who: 'x' });

@@ -17,13 +17,13 @@ import { jsx as _jsx, Fragment as _Fragment, jsxs as _jsxs } from "react/jsx-run
 // then the label, the error and "Try again"; detailsRows puts the actions above the facts, so the last row is an
 // always-enabled focusable field; confirmAction always has "Cancel" as its second button, a destructive action gets
 // Steam's warning, and Cancel or B runs onCancel; openWindow closes a window that fails while drawing and says so (without it the error page replaces
-// Steam's whole screen); notify never throws (Steam's toaster may not be ready) and logs only
+// Steam's whole screen); Switch goes back to the true value when its change failed; notify never throws (Steam's toaster may not be ready) and logs only
 // its title, never the text (it may hold a path), titles the toast with the module and keeps it 5 s when the text is longer than one sentence; staleNote says how old the shown
 // values are; colors are the one palette of every panel (UI.md §10), except the accent a plugin may keep as its own.
 // Deliberately not here: page state, polling and RPC (result.ts), i18n, plugin icons, Steam focus outside the panel.
 import { toaster } from "@decky/api";
-import { ButtonItem, ConfirmModal, ErrorBoundary, Field, Focusable, PanelSection, PanelSectionRow, showModal, Spinner } from "@decky/ui";
-import { Fragment, useEffect, useRef } from "react";
+import { ButtonItem, ConfirmModal, ErrorBoundary, Field, Focusable, PanelSection, PanelSectionRow, showModal, Spinner, ToggleField } from "@decky/ui";
+import { Fragment, useEffect, useRef, useState } from "react";
 /** The one palette of every panel and graph: no plugin writes its own hex colors. */
 export const colors = {
     // The default accent (Steam's blue): the curve, a live state, the frame of a graph being edited. A plugin may keep its
@@ -39,6 +39,26 @@ export const colors = {
 export const infoRow = (label, description) => _jsx(PanelSectionRow, { children: _jsx(Field, { focusable: true, label: label, description: description }) });
 /** A standalone action: Steam's default ButtonItem is an inline, fixed-width field, this one fills the row. */
 export const ActionButton = (props) => _jsx(ButtonItem, { ...props, layout: "below", childrenContainerWidth: "max" });
+/** Steam's ToggleField moves by itself when pressed and follows `checked` only when that changes, so after a change that
+ *  failed it would stay in the wrong place. This one is told the new place while the change runs, then the true one again.
+ *  `onChange` resolves once the outcome is known and `checked` is up to date; the end of an earlier press moves nothing. */
+export function Switch({ checked, onChange, ...props }) {
+    const [asked, setAsked] = useState(null);
+    useEffect(() => { asked?.drawn(); }, [asked]);
+    return _jsx(ToggleField, { ...props, checked: asked?.on ?? checked, onChange: async (on) => {
+            let ask;
+            // A change refused at once must still be drawn as asked first: React would join the two updates into none.
+            const drawn = new Promise(resolve => { ask = { on, drawn: resolve }; });
+            setAsked(ask);
+            try {
+                await onChange(on);
+            }
+            finally {
+                await drawn;
+                setAsked(now => now === ask ? null : now);
+            }
+        } });
+}
 /** A 24×24 stroke icon (paths only) that takes Steam's text and focus color. */
 export const Icon = ({ children }) => _jsx("svg", { "aria-hidden": "true", focusable: "false", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round", strokeLinejoin: "round", style: { display: "block", width: "1.2em", height: "1.2em", flexShrink: 0 }, children: children });
 export const Chevron = () => _jsx("svg", { "aria-hidden": "true", focusable: "false", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", style: { display: "block", width: "1em", height: "1em", flexShrink: 0 }, children: _jsx("path", { d: "m9 18 6-6-6-6" }) });

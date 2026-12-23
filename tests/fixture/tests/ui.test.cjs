@@ -35,6 +35,32 @@ test('infoRow is a focusable field; ActionButton fills its row', () => {
 });
 
 // Focus on mount itself needs a DOM ref: DeckyEQ tests/App.test.tsx checks it (the row of the page just left).
+test('Switch: a failed change goes back, a good one stays, and an earlier press ends nothing', async () => {
+  const { show } = setup(), answers = [];
+  let checked = false;
+  const view = () => show('Switch', { label: 'Mute', checked, onChange: on => new Promise((resolve, reject) => { answers.push({ on, resolve, reject }); }) });
+  const press = async on => { find(view(), 'ToggleField').props.onChange(on)?.catch(() => {}); await settle(); };
+  const shown = () => find(view(), 'ToggleField').props.checked;
+  await press(true);
+  assert.equal(shown(), true, 'it moves at once');
+  answers[0].resolve(); await settle();
+  assert.equal(shown(), false, 'refused: checked stayed false');
+  await press(true); shown();
+  answers[1].reject(new Error('gone')); await settle();
+  assert.equal(shown(), false, 'a change that threw');
+  await press(true); shown();
+  checked = true; answers[2].resolve(); await settle();
+  assert.equal(shown(), true, 'saved');
+  await press(false); shown();
+  await press(true); shown();
+  await press(false); shown();
+  answers[3].resolve(); answers[4].resolve(); await settle();
+  assert.equal(shown(), false, 'the last press still waits');
+  answers[5].resolve(); await settle();
+  assert.equal(shown(), true);
+  same(answers.map(a => a.on), [true, true, true, false, true, false]);
+});
+
 test('SectionLink: icon, title, summary with a note, chevron; never takes the focus after it mounted', () => {
   const { show } = setup();
   let opened = 0, focused = 0;
@@ -422,6 +448,16 @@ test('automatic checks: on by default, off per plugin (kept), no badge then, Che
   kept.setAuto(false);
   assert.equal(new quiet.h.exports.UpdateController(kept.client, 'kept').getSnapshot().auto, false, 'kept per plugin');
   assert.equal(new quiet.h.exports.UpdateController(kept.client, 'other').getSnapshot().auto, true);
+});
+
+test('the two toggles go back when nothing was changed (a plugin already unloaded)', async () => {
+  const u = updater(() => available);
+  const toggle = label => all(u.view()).find(n => n.type === 'ToggleField' && n.props.label === label).props;
+  u.controller.dispose();
+  for (const [label, was] of [['Check automatically', true], ['Hide update banner', false]]) {
+    toggle(label).onChange(!was); toggle(label); await settle();
+    assert.equal(toggle(label).checked, was, label);
+  }
 });
 
 test('Hide update banner: no banner on the main page, kept per plugin; About still offers the update', async () => {

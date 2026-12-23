@@ -39,10 +39,10 @@
 // Without `channels` nothing changes: no choice is shown, the calls get no channel and mean Stable.
 // Deliberately not here: update toasts, installing without Decky's confirmation, RPC names, a way
 // back to the official store (Decky's own Store channel setting does that).
-import { ConfirmModal, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, showModal, ToggleField } from "@decky/ui";
+import { ConfirmModal, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, showModal } from "@decky/ui";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { errorText } from "./result";
-import { ActionButton, Chevron, colors, confirmAction, Icon, infoRow, notify } from "./ui";
+import { ActionButton, Chevron, colors, confirmAction, Icon, infoRow, notify, Switch } from "./ui";
 
 /** dk_update's check answer (DeckyKit D2). */
 export interface UpdateCheck {
@@ -448,11 +448,11 @@ export function UpdateSection({ controller, version, home = "", install = INSTAL
     {controller.channels && <PanelSectionRow><DropdownItem layout="below" childrenContainerWidth="max" label="Update channel"
       description="Beta also offers test versions before their full release." rgOptions={CHANNELS}
       selectedOption={view.channel} onChange={option => controller.setChannel(option.data)} /></PanelSectionRow>}
-    <PanelSectionRow><ToggleField label="Check automatically" checked={view.auto} onChange={on => controller.setAuto(on)}
+    <PanelSectionRow><Switch label="Check automatically" checked={view.auto} onChange={async on => controller.setAuto(on)}
       description="Once a day. A newer version shows at the top of the main page and in Decky's plugin list." />
     </PanelSectionRow>
-    <PanelSectionRow><ToggleField label="Hide update banner" checked={view.bannerHidden}
-      onChange={hidden => controller.setBannerHidden(hidden)}
+    <PanelSectionRow><Switch label="Hide update banner" checked={view.bannerHidden}
+      onChange={async hidden => controller.setBannerHidden(hidden)}
       description="No banner at the top of the main page. Updates stay here and in Decky's plugin list." />
     </PanelSectionRow>
   </PanelSection>;

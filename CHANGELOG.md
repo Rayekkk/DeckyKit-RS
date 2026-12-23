@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### ✨ Added
+- **Panel:** `Switch` in `frontend/ui`, a `ToggleField` that goes back when its change failed. Steam's stays where it was
+  pressed until the panel is opened again. Use it for every toggle, with an `onChange` that gives a promise.
+
+### 🔧 Changed
+- **Panel:** `Check automatically` and `Hide update banner` are a `Switch`.
+- **Tests:** the `ToggleField` of `frontend_harness.cjs` moves by itself when pressed, as Steam's does. A test that expects a
+  plain `ToggleField` back in its place after a refused change now fails: use `Switch`.
+
 ### 🐛 Fixed
 - **Shim:** an unload or uninstall step that gives no answer in 4 seconds is logged as `TimeoutError`; before, the line ended
   after "step:". A plugin copies `main.py` when it moves to this version.

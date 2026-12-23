@@ -1,4 +1,4 @@
-import { ButtonItem, type ShowModalProps } from "@decky/ui";
+import { ButtonItem, type ShowModalProps, type ToggleFieldProps } from "@decky/ui";
 import { ComponentProps, ReactElement, ReactNode } from "react";
 /** The one palette of every panel and graph: no plugin writes its own hex colors. */
 export declare const colors: {
@@ -26,6 +26,12 @@ export declare const colors: {
 export declare const infoRow: (label: ReactNode, description?: ReactNode) => import("react").JSX.Element;
 /** A standalone action: Steam's default ButtonItem is an inline, fixed-width field, this one fills the row. */
 export declare const ActionButton: (props: ComponentProps<typeof ButtonItem>) => import("react").JSX.Element;
+/** Steam's ToggleField moves by itself when pressed and follows `checked` only when that changes, so after a change that
+ *  failed it would stay in the wrong place. This one is told the new place while the change runs, then the true one again.
+ *  `onChange` resolves once the outcome is known and `checked` is up to date; the end of an earlier press moves nothing. */
+export declare function Switch({ checked, onChange, ...props }: Omit<ToggleFieldProps, "onChange"> & {
+    onChange(on: boolean): Promise<unknown>;
+}): import("react").JSX.Element;
 /** A 24×24 stroke icon (paths only) that takes Steam's text and focus color. */
 export declare const Icon: ({ children }: {
     children: ReactNode;
