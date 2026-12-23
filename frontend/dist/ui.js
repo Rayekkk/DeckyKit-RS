@@ -17,12 +17,13 @@ import { jsx as _jsx, Fragment as _Fragment, jsxs as _jsxs } from "react/jsx-run
 // then the label, the error and "Try again"; detailsRows puts the actions above the facts, so the last row is an
 // always-enabled focusable field; confirmAction always has "Cancel" as its second button, a destructive action gets
 // Steam's warning, and Cancel or B runs onCancel; openWindow closes a window that fails while drawing and says so (without it the error page replaces
-// Steam's whole screen); Switch goes back to the true value when its change failed; notify never throws (Steam's toaster may not be ready) and logs only
+// Steam's whole screen); Switch goes back to the true value when its change failed; Select and useKeptState bring a panel that
+// Decky unmounted for a dropdown's menu back to where it was, while a panel closed otherwise starts afresh; notify never throws (Steam's toaster may not be ready) and logs only
 // its title, never the text (it may hold a path), titles the toast with the module and keeps it 5 s when the text is longer than one sentence; staleNote says how old the shown
 // values are; colors are the one palette of every panel (UI.md §10), except the accent a plugin may keep as its own.
-// Deliberately not here: page state, polling and RPC (result.ts), i18n, plugin icons, Steam focus outside the panel.
+// Deliberately not here: which page is open (useKeptState only holds it), polling and RPC (result.ts), i18n, plugin icons, Steam focus outside the panel.
 import { toaster } from "@decky/api";
-import { ButtonItem, ConfirmModal, ErrorBoundary, Field, Focusable, PanelSection, PanelSectionRow, showModal, Spinner, ToggleField } from "@decky/ui";
+import { ButtonItem, ConfirmModal, DropdownItem, ErrorBoundary, Field, Focusable, PanelSection, PanelSectionRow, showModal, Spinner, ToggleField } from "@decky/ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 /** The one palette of every panel and graph: no plugin writes its own hex colors. */
 export const colors = {
@@ -58,6 +59,42 @@ export function Switch({ checked, onChange, ...props }) {
                 setAsked(now => now === ask ? null : now);
             }
         } });
+}
+// Steam draws a dropdown's menu outside the Quick Access menu, which hides that one: Decky unmounts the panel (unless the
+// plugin sets alwaysRender) and mounts it afresh when the menu closes. An unmount this soon after a menu opened is that one.
+const MENU_UNMOUNT_MS = 5000;
+let menuOpened = -Infinity;
+const kept = new Map();
+/** useState for what must survive a Select's menu, such as the open page: `key` is its name in this plugin. A panel closed
+ *  in any other way starts with `initial`. A set from the unmounted panel (a Select's onChange) is lost, as in React. */
+export function useKeptState(key, initial) {
+    const state = useState(() => kept.has(key) ? kept.get(key) : initial);
+    const last = useRef(state[0]);
+    last.current = state[0];
+    useEffect(() => {
+        menuOpened = -Infinity;
+        kept.delete(key);
+        return () => { if (Date.now() - menuOpened < MENU_UNMOUNT_MS)
+            kept.set(key, last.current); };
+    }, []);
+    return state;
+}
+/** DropdownItem for a panel with useKeptState: after its menu the focus is on it again. `label` is unique on the page. */
+export function Select({ label, ...props }) {
+    const ref = useRef(null);
+    const [opened, setOpened] = useKeptState(`select:${label}`, false);
+    useEffect(() => {
+        if (!opened)
+            return;
+        ref.current?.querySelector("button, .DialogButton")?.focus();
+        setOpened(false);
+    }, []);
+    return _jsx("div", { ref: ref, children: _jsx(DropdownItem, { ...props, label: label, onMenuWillOpen: show => {
+                kept.clear(); // what an earlier menu left and no page took
+                menuOpened = Date.now();
+                setOpened(true);
+                show();
+            } }) });
 }
 /** A 24×24 stroke icon (paths only) that takes Steam's text and focus color. */
 export const Icon = ({ children }) => _jsx("svg", { "aria-hidden": "true", focusable: "false", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.7", strokeLinecap: "round", strokeLinejoin: "round", style: { display: "block", width: "1.2em", height: "1.2em", flexShrink: 0 }, children: children });

@@ -205,7 +205,7 @@ Decky's SIGKILL. When Decky itself crashed or was killed, the shim stops the plu
 
 | Path | What it is |
 |---|---|
-| `@rayek/deckykit/frontend/ui` | Buttons, rows, switches, confirmation, guarded windows, toasts, colours and icons of the panels |
+| `@rayek/deckykit/frontend/ui` | Buttons, rows, switches, dropdowns, confirmation, guarded windows, toasts, colours and icons of the panels |
 | `@rayek/deckykit/frontend/about` | The About page with update check and download |
 | `@rayek/deckykit/frontend/result` | `Result`, `settle`, error texts and toasts for RPC answers |
 | `@rayek/deckykit/frontend/writeQueue` | Slider writes coalesced and sent in order |
@@ -223,11 +223,22 @@ Decky's SIGKILL. When Decky itself crashed or was killed, the shim stops the plu
 The panel code ships compiled (`frontend/dist`, `.js` and `.d.ts`), because a plugin's TypeScript does not compile
 sources inside `node_modules` and CI installs with `--ignore-scripts`.
 
-### Switches
+### Switches and dropdowns
+
+Two of Steam's controls need help in a panel, so `frontend/ui` has its own:
 
 - `Switch` instead of `ToggleField`. Steam's moves by itself when pressed and follows `checked` only when that changes, so
   after a refused change it would show the wrong state. `onChange` gives a promise that ends once the outcome is known and
   `checked` is up to date: `onChange={on => save(on)}`, not `on => void save(on)`.
+- `Select` instead of `DropdownItem`, with `useKeptState` for the open page and opened parts. Decky unmounts the panel while
+  a dropdown's menu is open, unless the plugin sets `alwaysRender`, so a page kept in `useState` is gone after a choice:
+
+  ```tsx
+  const [page, setPage] = useKeptState<"about" | null>("page", null);
+  ```
+
+  The Update channel of About is a `Select`, so a plugin needs this for its page even without a dropdown of its own. What a
+  choice changes belongs in the backend or a module: `onChange` may run in the unmounted panel, whose state is gone.
 
 The `ToggleField` of `tests/frontend_harness.cjs` behaves like Steam's, so a test sees a switch left in the wrong place.
 

@@ -36,13 +36,14 @@
 // A client with `channels: true` gets the choice of Stable (the default) or Beta in UpdateSection, kept the same way;
 // its calls then name the channel. A change drops the old channel's offer, download and badge at once and checks the new
 // one, also with automatic checks off; a request still running for the old channel is forgotten, whatever it answers.
+// The choice is a Select, so About stays open after it when the plugin keeps its page with useKeptState.
 // Without `channels` nothing changes: no choice is shown, the calls get no channel and mean Stable.
 // Deliberately not here: update toasts, installing without Decky's confirmation, RPC names, a way
 // back to the official store (Decky's own Store channel setting does that).
-import { ConfirmModal, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, showModal } from "@decky/ui";
+import { ConfirmModal, Field, Navigation, PanelSection, PanelSectionRow, showModal } from "@decky/ui";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { errorText } from "./result";
-import { ActionButton, Chevron, colors, confirmAction, Icon, infoRow, notify, Switch } from "./ui";
+import { ActionButton, Chevron, colors, confirmAction, Icon, infoRow, notify, Select, Switch } from "./ui";
 
 /** dk_update's check answer (DeckyKit D2). */
 export interface UpdateCheck {
@@ -445,7 +446,7 @@ export function UpdateSection({ controller, version, home = "", install = INSTAL
       </ActionButton>
     </div></PanelSectionRow>}
     {view.error && infoRow("Could not complete", <div role="alert">{view.error}</div>)}
-    {controller.channels && <PanelSectionRow><DropdownItem layout="below" childrenContainerWidth="max" label="Update channel"
+    {controller.channels && <PanelSectionRow><Select layout="below" childrenContainerWidth="max" label="Update channel"
       description="Beta also offers test versions before their full release." rgOptions={CHANNELS}
       selectedOption={view.channel} onChange={option => controller.setChannel(option.data)} /></PanelSectionRow>}
     <PanelSectionRow><Switch label="Check automatically" checked={view.auto} onChange={async on => controller.setAuto(on)}

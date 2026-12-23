@@ -61,6 +61,44 @@ test('Switch: a failed change goes back, a good one stays, and an earlier press 
   same(answers.map(a => a.on), [true, true, true, false, true, false]);
 });
 
+/** Steam's menu of the dropdown `label` opens over the hidden Quick Access menu, and Decky unmounts the panel. */
+const openMenu = (tree, label) => {
+  let shown = 0;
+  all(tree).find(n => n.type === 'DropdownItem' && n.props.label === label).props.onMenuWillOpen(() => { shown++; });
+  assert.equal(shown, 1, 'the menu opens');
+};
+const keptPanel = () => {
+  const t = setup(), controller = new t.x.UpdateController({ check: async () => available, download: async () => zip, channels: true }, 'x');
+  const view = () => t.show('KeptPanel', { controller });
+  const again = () => t.h.remount({ C: t.x.KeptPanel, p: { controller } });
+  const menu = label => { openMenu(view(), label); view(); };
+  return { ...t, controller, view, again, menu };
+};
+
+test('a panel Decky unmounted for a dropdown\'s menu comes back as it was; closed otherwise it starts anew', () => {
+  const p = keptPanel();
+  p.view().props.show();
+  p.menu('HDR');
+  p.h.advance(1000);
+  assert.equal(p.again().props.title, 'main true 0', 'what useKeptState holds, and only that');
+  p.h.advance(1000);
+  assert.equal(p.again().props.title, 'main false 0', 'closed by the user right after it');
+  p.view().props.show();
+  p.menu('HDR');
+  p.h.advance(5000);
+  assert.equal(p.again().props.title, 'main false 0', 'the menu unmounted nothing (alwaysRender): a later close is not its own');
+});
+
+test('Update channel leaves About open, on the chosen channel', async () => {
+  const p = keptPanel();
+  p.view().props.open();
+  p.menu('Update channel');
+  p.again();
+  p.controller.setChannel('beta'); await settle();
+  assert.equal(p.view().props.title, 'about false 0');
+  assert.equal(channelChoice(p).props.selectedOption, 'beta');
+});
+
 test('SectionLink: icon, title, summary with a note, chevron; never takes the focus after it mounted', () => {
   const { show } = setup();
   let opened = 0, focused = 0;

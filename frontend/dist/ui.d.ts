@@ -1,4 +1,4 @@
-import { ButtonItem, type ShowModalProps, type ToggleFieldProps } from "@decky/ui";
+import { ButtonItem, type DropdownItemProps, type ShowModalProps, type ToggleFieldProps } from "@decky/ui";
 import { ComponentProps, ReactElement, ReactNode } from "react";
 /** The one palette of every panel and graph: no plugin writes its own hex colors. */
 export declare const colors: {
@@ -31,6 +31,13 @@ export declare const ActionButton: (props: ComponentProps<typeof ButtonItem>) =>
  *  `onChange` resolves once the outcome is known and `checked` is up to date; the end of an earlier press moves nothing. */
 export declare function Switch({ checked, onChange, ...props }: Omit<ToggleFieldProps, "onChange"> & {
     onChange(on: boolean): Promise<unknown>;
+}): import("react").JSX.Element;
+/** useState for what must survive a Select's menu, such as the open page: `key` is its name in this plugin. A panel closed
+ *  in any other way starts with `initial`. A set from the unmounted panel (a Select's onChange) is lost, as in React. */
+export declare function useKeptState<T>(key: string, initial: T): [T, import("react").Dispatch<import("react").SetStateAction<T>>];
+/** DropdownItem for a panel with useKeptState: after its menu the focus is on it again. `label` is unique on the page. */
+export declare function Select({ label, ...props }: Omit<DropdownItemProps, "label" | "onMenuWillOpen"> & {
+    label: string;
 }): import("react").JSX.Element;
 /** A 24×24 stroke icon (paths only) that takes Steam's text and focus color. */
 export declare const Icon: ({ children }: {

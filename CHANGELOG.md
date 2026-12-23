@@ -5,8 +5,12 @@
 ### ✨ Added
 - **Panel:** `Switch` in `frontend/ui`, a `ToggleField` that goes back when its change failed. Steam's stays where it was
   pressed until the panel is opened again. Use it for every toggle, with an `onChange` that gives a promise.
+- **Panel:** `Select` and `useKeptState` in `frontend/ui` keep the open page and the focus when Decky unmounts the panel for a
+  dropdown's menu: [switches and dropdowns](docs/GUIDE.md#switches-and-dropdowns).
 
 ### 🔧 Changed
+- **Panel:** `Update channel` in About is a `Select`. About stays open after a choice once the plugin keeps its page in
+  `useKeptState` instead of `useState`; a plugin with `alwaysRender` changes nothing.
 - **Panel:** `Check automatically` and `Hide update banner` are a `Switch`.
 - **Tests:** the `ToggleField` of `frontend_harness.cjs` moves by itself when pressed, as Steam's does. A test that expects a
   plain `ToggleField` back in its place after a refused change now fails: use `Switch`.

@@ -16,12 +16,13 @@
 // then the label, the error and "Try again"; detailsRows puts the actions above the facts, so the last row is an
 // always-enabled focusable field; confirmAction always has "Cancel" as its second button, a destructive action gets
 // Steam's warning, and Cancel or B runs onCancel; openWindow closes a window that fails while drawing and says so (without it the error page replaces
-// Steam's whole screen); Switch goes back to the true value when its change failed; notify never throws (Steam's toaster may not be ready) and logs only
+// Steam's whole screen); Switch goes back to the true value when its change failed; Select and useKeptState bring a panel that
+// Decky unmounted for a dropdown's menu back to where it was, while a panel closed otherwise starts afresh; notify never throws (Steam's toaster may not be ready) and logs only
 // its title, never the text (it may hold a path), titles the toast with the module and keeps it 5 s when the text is longer than one sentence; staleNote says how old the shown
 // values are; colors are the one palette of every panel (UI.md §10), except the accent a plugin may keep as its own.
-// Deliberately not here: page state, polling and RPC (result.ts), i18n, plugin icons, Steam focus outside the panel.
+// Deliberately not here: which page is open (useKeptState only holds it), polling and RPC (result.ts), i18n, plugin icons, Steam focus outside the panel.
 import { toaster } from "@decky/api";
-import { ButtonItem, ConfirmModal, ErrorBoundary, Field, Focusable, PanelSection, PanelSectionRow,
+import { ButtonItem, ConfirmModal, DropdownItem, type DropdownItemProps, ErrorBoundary, Field, Focusable, PanelSection, PanelSectionRow,
   showModal, type ShowModalProps, Spinner, ToggleField, type ToggleFieldProps } from "@decky/ui";
 import { ComponentProps, FC, Fragment, ReactElement, ReactNode, useEffect, useRef, useState } from "react";
 
@@ -59,6 +60,43 @@ export function Switch({ checked, onChange, ...props }:
     setAsked(ask);
     try { await onChange(on); } finally { await drawn; setAsked(now => now === ask ? null : now); }
   }} />;
+}
+
+// Steam draws a dropdown's menu outside the Quick Access menu, which hides that one: Decky unmounts the panel (unless the
+// plugin sets alwaysRender) and mounts it afresh when the menu closes. An unmount this soon after a menu opened is that one.
+const MENU_UNMOUNT_MS = 5000;
+let menuOpened = -Infinity;
+const kept = new Map<string, unknown>();
+
+/** useState for what must survive a Select's menu, such as the open page: `key` is its name in this plugin. A panel closed
+ *  in any other way starts with `initial`. A set from the unmounted panel (a Select's onChange) is lost, as in React. */
+export function useKeptState<T>(key: string, initial: T) {
+  const state = useState<T>(() => kept.has(key) ? kept.get(key) as T : initial);
+  const last = useRef(state[0]);
+  last.current = state[0];
+  useEffect(() => {
+    menuOpened = -Infinity;
+    kept.delete(key);
+    return () => { if (Date.now() - menuOpened < MENU_UNMOUNT_MS) kept.set(key, last.current); };
+  }, []);
+  return state;
+}
+
+/** DropdownItem for a panel with useKeptState: after its menu the focus is on it again. `label` is unique on the page. */
+export function Select({ label, ...props }: Omit<DropdownItemProps, "label" | "onMenuWillOpen"> & { label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useKeptState(`select:${label}`, false);
+  useEffect(() => {
+    if (!opened) return;
+    ref.current?.querySelector<HTMLElement>("button, .DialogButton")?.focus();
+    setOpened(false);
+  }, []);
+  return <div ref={ref}><DropdownItem {...props} label={label} onMenuWillOpen={show => {
+    kept.clear();  // what an earlier menu left and no page took
+    menuOpened = Date.now();
+    setOpened(true);
+    show();
+  }} /></div>;
 }
 
 /** A 24×24 stroke icon (paths only) that takes Steam's text and focus color. */
