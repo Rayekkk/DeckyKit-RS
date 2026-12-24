@@ -29,6 +29,7 @@ on:
           - LegionGo2Companion
           - Ayaneo3Companion
           - DeckyBlackout
+          - DeckyFlatpaks
       commit:
         description: Commit (40 hex digits), already pushed
         required: true
