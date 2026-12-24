@@ -37,9 +37,10 @@ Everything a plugin takes from here comes from one tag, so Cargo, npm and the wo
 | **Python** | 3.14, for the shim's tests and the plugin's RPC contract test |
 | **cargo-deny** | For the licence and source checks (CI runs it) |
 
-Not checked yet: `plugin-release.yml` has not made a release. Test builds of the plugins with a Rust backend have run on a
-Legion Go 2 (DeckyLS, DeckyVibranceHDR, DeckyEQ, FSR4Injector, DeckyBlackout) and an AYANEO 3 (Ayaneo3Companion). Between
-releases a plugin may build from the branch `next`.
+Plugin builds with 1.0.0 have run on a Legion Go 2 (DeckyLS, DeckyVibranceHDR, DeckyEQ, FSR4Injector, DeckyBlackout,
+DeckyReshade, SpotiDeck, LegionGo2Companion), and earlier test builds of Ayaneo3Companion on an AYANEO 3. Not checked yet:
+a backend on an ARM console, and a release made by `plugin-release.yml`. Between releases a plugin may build from the
+branch `next`.
 
 ## Installation
 

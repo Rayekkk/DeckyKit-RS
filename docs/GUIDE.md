@@ -424,13 +424,17 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
 - Failure tests of `dk::fs` and `Record` at every step of a write (full disk, error, kill) and property tests of the
   Steam parsers and dates.
 - `tools/compare` tests in WSL and CI, with a whole run of its Python fixture against its Rust port.
-- DeckyLS, DeckyVibranceHDR, FSR4Injector, DeckyReshade, DeckyEQ and SpotiDeck build from 0.4.0 or newer, pass
-  `plugin-checks.yml` on GitHub and behave like their last Python versions in `tools/compare`. DeckyEQ's audio stage
+- All nine plugins build from 1.0.0 and pass `plugin-checks.yml` on GitHub. DeckyLS, DeckyVibranceHDR, FSR4Injector,
+  DeckyReshade, DeckyEQ and SpotiDeck behave like their last Python versions in `tools/compare`. DeckyEQ's audio stage
   passes its tests on GitHub's ARM runner; no backend has run on an ARM console.
 - The update channels in a trial build of DeckyLS: its backend against a stand-in for GitHub over TLS in WSL (both channels,
-  downloads, an installed pre-release) and its panel tests. Not yet with a real pre-release on GitHub or on a console.
+  downloads, an installed pre-release) and its panel tests. Choosing a channel in About was checked on a
+  Legion Go 2. Not yet with a real pre-release on GitHub.
 - Test builds with SteamOS 3.9.8 and Decky Loader 4.0.0: DeckyLS, DeckyVibranceHDR, DeckyEQ, FSR4Injector and
-  DeckyBlackout on a Legion Go 2, Ayaneo3Companion on an AYANEO 3. `plugin-release.yml` has not made a release yet.
+  DeckyBlackout on a Legion Go 2, Ayaneo3Companion on an AYANEO 3.
+- Builds with 1.0.0 on a Legion Go 2 with SteamOS 3.9.10 and Decky Loader 4.0.0: DeckyLS, DeckyVibranceHDR, DeckyEQ,
+  FSR4Injector, DeckyBlackout, DeckyReshade, SpotiDeck and LegionGo2Companion. `plugin-release.yml` has not made
+  a release yet.
 
 ## How it works
 
