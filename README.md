@@ -38,8 +38,8 @@ Everything a plugin takes from here comes from one tag, so Cargo, npm and the wo
 | **cargo-deny** | For the licence and source checks (CI runs it) |
 
 Plugin builds with 1.0.0 have run on a Legion Go 2 (DeckyLS, DeckyVibranceHDR, DeckyEQ, FSR4Injector, DeckyBlackout,
-DeckyReshade, SpotiDeck, LegionGo2Companion), and earlier test builds of Ayaneo3Companion on an AYANEO 3. Not checked yet:
-a backend on an ARM console, and a release made by `plugin-release.yml`. Between releases a plugin may build from the
+DeckyReshade, SpotiDeck, LegionGo2Companion), on an AYANEO 3 (Ayaneo3Companion) and on an ARM console, an Odin 3 with Armada
+(DeckyVibranceHDR, DeckyEQ, SpotiDeck, DeckyBlackout). Not checked yet: a release made by `plugin-release.yml`. Between releases a plugin may build from the
 branch `next`.
 
 ## Installation

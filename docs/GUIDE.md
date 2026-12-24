@@ -426,7 +426,8 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
 - `tools/compare` tests in WSL and CI, with a whole run of its Python fixture against its Rust port.
 - All nine plugins build from 1.0.0 and pass `plugin-checks.yml` on GitHub. DeckyLS, DeckyVibranceHDR, FSR4Injector,
   DeckyReshade, DeckyEQ and SpotiDeck behave like their last Python versions in `tools/compare`. DeckyEQ's audio stage
-  passes its tests on GitHub's ARM runner; no backend has run on an ARM console.
+  passes its tests on GitHub's ARM runner. The ARM backends of DeckyVibranceHDR, DeckyEQ, SpotiDeck and DeckyBlackout ran on
+  an Odin 3 with Armada.
 - The update channels in a trial build of DeckyLS: its backend against a stand-in for GitHub over TLS in WSL (both channels,
   downloads, an installed pre-release) and its panel tests. Choosing a channel in About was checked on a
   Legion Go 2. Not yet with a real pre-release on GitHub.
