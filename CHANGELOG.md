@@ -5,6 +5,10 @@
 ### 🔧 Changed
 - **Release:** a release is titled with its version alone, such as 2.0.0, as the plugins did before.
 
+### 🐛 Fixed
+- **Checks:** `check-rust.sh` no longer fails now and then although every test passed. It took the rest of a log line that
+  another test's output broke in two for an error of cargo; now the exit code of `cargo test` decides.
+
 ## [1.0.0] - 2026-12-24
 
 ### ✨ Added

@@ -33,28 +33,30 @@ cargo fmt --all -- --check >/dev/null || failed+=("cargo fmt (run: cargo fmt --a
 cargo clippy --workspace --all-targets --locked -q --target $musl -- "${lints[@]}" || failed+=("clippy (Linux)")
 [ $windows = 1 ] && { cargo clippy --workspace --all-targets --locked -q -- "${lints[@]}" || failed+=("clippy (Windows)"); }
 
-# A result is needed: a test program that crashed prints none. <<<, not a pipe: with pipefail, grep -q closing the pipe
-# early would turn a failure in a long output into a pass. A panic is its own line: a compiler warning may say "panicked".
+# $1 is the exit code, $2 the output. Only the code tells of an error of cargo: a line "error: ..." may be the rest of a
+# log line that another test's output broke in two. A result is needed too: when nothing ran there is none. <<<, not a
+# pipe: with pipefail, grep -q closing the pipe early would turn a failure in a long output into a pass. A panic is its
+# own line: a compiler warning may say "panicked".
 panic="^thread '.* panicked at "
-passed() { grep -E "test result|$panic" <<<"$1"; grep -q "test result: ok" <<<"$1" && ! grep -qE "test result: FAILED|$panic|^error(\[|:)" <<<"$1"; }
+passed() { grep -E "test result|$panic" <<<"$2"; [ "$1" = 0 ] && grep -q "test result: ok" <<<"$2" && ! grep -qE "test result: FAILED|$panic" <<<"$2"; }
 if [ $windows = 0 ]; then
     out=$(cargo test --workspace --locked 2>&1)
-    passed "$out" || failed+=("tests (Linux)")
+    passed $? "$out" || failed+=("tests (Linux)")
     if [ "$(id -u)" = 0 ]; then
         out=$(cargo test --workspace --locked -- --ignored owners 2>&1)
-        passed "$out" || failed+=("owners (root)")
+        passed $? "$out" || failed+=("owners (root)")
     elif command -v sudo >/dev/null && sudo -n true 2>/dev/null; then
         list=$(cargo test --workspace --locked --no-run --message-format=json 2>/dev/null \
             | grep -o '"executable":"[^"]*"' | sed -e 's/"executable":"//' -e 's/"$//' | grep -E -- '-[0-9a-f]{16}$')
         [ -n "$list" ] || failed+=("owners (root): no test binaries built")
         for t in $list; do
             out=$(sudo -n env UNPRIVILEGED_UID="$(id -u)" "$t" --ignored owners 2>&1)
-            passed "$out" || failed+=("owners (root): $(basename "$t")")
+            passed $? "$out" || failed+=("owners (root): $(basename "$t")")
         done
     fi
 else
     out=$(cargo test --workspace --locked 2>&1)
-    passed "$out" || failed+=("tests (Windows)")
+    passed $? "$out" || failed+=("tests (Windows)")
     list=$(mktemp)
     cargo test --workspace --locked --target $musl --no-run --message-format=json 2>/dev/null \
         | grep -o '"executable":"[^"]*"' \

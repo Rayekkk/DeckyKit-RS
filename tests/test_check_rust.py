@@ -16,10 +16,12 @@ case "$*" in
     deny*) echo "advisories ok, bans ok, licenses ok, sources ok" ;;
     test*)
         echo "warning: function panicked is never used"
+        echo "error: a log line that another test's output broke in two"
         [ "$CASE" = panics ] && echo "thread 'main' (7) panicked at src/main.rs:1:1:"
         echo "test result: ok. 5 passed"
         echo "$CARGO_INCREMENTAL $CARGO_PROFILE_DEV_DEBUG" > "$ROOT/built-as"
-        echo "$CARGO_TARGET_DIR" > "$ROOT/built-in" ;;
+        echo "$CARGO_TARGET_DIR" > "$ROOT/built-in"
+        [ "$CASE" != partly ] || exit 101 ;;
 esac
 """
 PROGRAM = """#!/bin/bash
@@ -53,8 +55,9 @@ class RootTests(unittest.TestCase):
                               text=True)
 
     def test_only_a_result_counts_as_passed(self):
-        # every case has a compiler warning that says "panicked"
-        for case, last in {"passes": "ALL OK", "panics": "FAIL: tests (Linux)", "fails": "FAIL: owners",
+        # every case has a compiler warning that says "panicked" and a line that only looks like an error of cargo;
+        # in "partly" one test program passes and the next one crashes
+        for case, last in {"passes": "ALL OK", "panics": "FAIL: tests (Linux)", "partly": "FAIL: tests (Linux)", "fails": "FAIL: owners",
                            "crashes": "FAIL: owners", "none": "FAIL: owners (root): no test binaries built"}.items():
             with self.subTest(case):
                 run = self.check(case)
