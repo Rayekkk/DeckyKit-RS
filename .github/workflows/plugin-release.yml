@@ -74,7 +74,6 @@ jobs:
             END { s = 1; while (s <= n && lines[s] == "") s++; e = n; while (e >= s && lines[e] == "") e--
                   for (i = s; i <= e; i++) print lines[i] }' CHANGELOG.md > release-notes.md
           test -s release-notes.md
-          echo "$(jq -r .name plugin.json) $GITHUB_REF_NAME" > release-title.txt
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release
@@ -84,9 +83,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: notes
-          path: |
-            release-notes.md
-            release-title.txt
+          path: release-notes.md
           if-no-files-found: error
 
   publish:
@@ -116,4 +113,4 @@ jobs:
         run: >-
           gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --draft --prerelease="$PRERELEASE"
           --repo "$GITHUB_REPOSITORY"
-          --title "$(cat release-title.txt)" --notes-file release-notes.md
+          --title "$GITHUB_REF_NAME" --notes-file release-notes.md

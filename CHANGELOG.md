@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### 🔧 Changed
+- **Release:** a release is titled with its version alone, such as 2.0.0, as the plugins did before.
+
 ## [1.0.0] - 2026-12-24
 
 ### ✨ Added
