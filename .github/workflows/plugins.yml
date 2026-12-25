@@ -39,6 +39,8 @@ jobs:
           - LegionGo2Companion
           - Ayaneo3Companion
           - DeckyBlackout
+          - DeckyFlatpaks
+          - DeckyLevels
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       PYTHONUTF8: '1'

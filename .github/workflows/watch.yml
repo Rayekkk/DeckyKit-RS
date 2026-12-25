@@ -41,7 +41,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for repo in DeckyLS DeckyVibranceHDR DeckyReshade FSR4Injector DeckyEQ SpotiDeck LegionGo2Companion \
-              Ayaneo3Companion DeckyBlackout; do
+              Ayaneo3Companion DeckyBlackout DeckyFlatpaks DeckyLevels; do
             released=$(gh release list -R "Rayekkk/$repo" --exclude-drafts --exclude-pre-releases --json tagName -q length)
             if [ "$released" = 0 ]; then
               echo "::notice::$repo has no release yet"
@@ -69,6 +69,8 @@ jobs:
           - LegionGo2Companion
           - Ayaneo3Companion
           - DeckyBlackout
+          - DeckyFlatpaks
+          - DeckyLevels
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

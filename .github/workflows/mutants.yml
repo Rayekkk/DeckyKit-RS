@@ -30,6 +30,7 @@ on:
           - Ayaneo3Companion
           - DeckyBlackout
           - DeckyFlatpaks
+          - DeckyLevels
       commit:
         description: Commit (40 hex digits), already pushed
         required: true
