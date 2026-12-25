@@ -21,6 +21,18 @@ fn note(line: &str) {
 }
 
 fn main() {
+    if std::env::var_os("CONTRACT_FORGETS").is_none() {
+        dk_plugin::relay_if_asked();
+    }
+    // the tests' own program in the place of this backend, also under the relay
+    #[cfg(unix)]
+    if let Some(instead) = dk_plugin::plugin_dir().map(|dir| dir.join("bin/instead"))
+        && instead.exists()
+    {
+        let error =
+            std::os::unix::process::CommandExt::exec(&mut std::process::Command::new(instead));
+        panic!("the test's program does not start: {error}");
+    }
     note(&format!(
         "start home={} version={}",
         std::env::var("DECKY_USER_HOME").unwrap_or_default(),

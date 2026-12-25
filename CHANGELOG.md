@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### 🔧 Changed
+- **Shim:** `main.py` no longer keeps Python in memory. It becomes the plugin's own program, which relays between Decky and
+  the backend: 1.4 instead of 26.6 MiB for each plugin with its backend, 91 instead of 329 MiB for Decky with 10 small
+  plugins (Decky 4.0.0 on a PC). Under a Decky whose plugin code it does not know, and after a start where the
+  relay did not work, `main.py` relays in Python as before.
+- **Moving a plugin:** copy `main.py` and make `dk::plugin::relay_if_asked();` the first line of `main`; `check-copies.mjs`
+  asks for it.
+
 ## [1.0.1] - 2026-12-25
 
 ### 🔧 Changed

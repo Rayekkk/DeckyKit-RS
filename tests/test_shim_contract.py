@@ -3,6 +3,8 @@
 #
 # The shim's contract with Decky Loader itself: shim/main.py and dk-plugin's example backend run under Decky's own
 # PluginWrapper, as on SteamOS, from Decky's source at its newest stable version, the only one the plugins support.
+# Everything runs twice: with the relay main.py becomes under a Decky it knows, and with main.py's own Python, which
+# does the work under any other.
 #
 #   DECKY_LOADER_SRC=<decky-loader checkout>/backend python3.14 -W error -m unittest tests.test_shim_contract
 #
@@ -13,7 +15,9 @@ import getpass
 import json
 import os
 import platform
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -25,6 +29,7 @@ KIT = Path(__file__).resolve().parents[1]
 SRC = os.environ.get("DECKY_LOADER_SRC")
 NAME = "DkContract"
 CALL = 15  # seconds a call may take before the test fails
+KNOWN = re.compile(r'^    "[0-9a-f]{16}",.*\n', re.M)  # main.py's fingerprints of Decky
 
 
 def build_backend():
@@ -39,6 +44,8 @@ def build_backend():
 
 @unittest.skipUnless(SRC and sys.platform == "linux", "needs Linux and DECKY_LOADER_SRC (Decky Loader's backend)")
 class ShimContract(unittest.TestCase):
+    relay = True
+
     @classmethod
     def setUpClass(cls):
         cls.backend = build_backend()
@@ -66,8 +73,13 @@ class ShimContract(unittest.TestCase):
                     "decky_reloaded": {"backend": backends}}
         (folder / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
         (folder / "package.json").write_text('{"version": "1.2.3"}', encoding="utf-8")
-        shutil.copy(KIT / "shim" / "main.py", folder / "main.py")
-        shutil.copyfile(program or self.backend, folder / "bin" / "backend")  # no exec bit: a loader that kept no modes
+        main = (KIT / "shim" / "main.py").read_text(encoding="utf-8")
+        self.assertRegex(main, KNOWN)
+        (folder / "main.py").write_text(main if self.relay else KNOWN.sub("", main), encoding="utf-8")
+        shutil.copyfile(self.backend, folder / "bin" / "backend")  # no exec bit: a loader that kept no modes
+        if program:  # the example backend runs it in its own place
+            shutil.copyfile(program, folder / "bin" / "instead")
+            (folder / "bin" / "instead").chmod(0o755)
         return self.installed()
 
     def installed(self):
@@ -77,7 +89,10 @@ class ShimContract(unittest.TestCase):
         async def emitted(event, args):
             self.events.append((event, args))
 
-        return self.Wrapper(str(folder / "main.py"), NAME, str(folder.parent), emitted)
+        wrapper = self.Wrapper(str(folder / "main.py"), NAME, str(folder.parent), emitted)
+        # a failed test did not stop it, and Python would wait for it at its own end
+        self.addCleanup(lambda: wrapper.proc and wrapper.proc.is_alive() and wrapper.proc.kill())
+        return wrapper
 
     def steps(self):
         path = self.root / "homebrew" / "data" / NAME / "steps.txt"
@@ -88,6 +103,72 @@ class ShimContract(unittest.TestCase):
         while not check():
             self.assertLess(time.monotonic(), end, f"timed out; steps: {self.steps()}")
             await asyncio.sleep(0.05)
+
+    def log(self):
+        logs = (self.root / "homebrew" / "logs" / NAME).glob("*.log")
+        return "".join(p.read_text(encoding="utf-8") for p in logs)
+
+    def test_the_process_decky_knows(self):
+        async def run():
+            wrapper = self.plugin().start()
+            await asyncio.wait_for(wrapper.execute_method("echo"), CALL)
+            command = Path(f"/proc/{wrapper.proc.pid}/cmdline").read_bytes()
+            new = "this Decky is new to the plugin"
+            self.assertEqual(
+                command.endswith(b"/bin/backend\0relay\0"), self.relay,
+                "Decky's plugin code changed. Read what changed, run the class with the fingerprint in the plugin's log "
+                "added to KNOWN_DECKY of shim/main.py, and keep it there when all of it passes.\n" + self.log())
+            self.assertEqual(new in self.log(), not self.relay)
+            await wrapper.stop()
+
+        asyncio.run(run())
+
+    def test_after_a_relay_that_failed_python_does_the_work_until_an_update(self):
+        if not self.relay:
+            self.skipTest("no relay here")
+
+        async def start_and_stop(works=True):
+            wrapper = self.installed().start()
+            if works:
+                self.assertEqual(await asyncio.wait_for(wrapper.execute_method("echo", 7), CALL), [7])
+            else:
+                await self.until(lambda: not wrapper.proc.is_alive())
+            relays = works and Path(f"/proc/{wrapper.proc.pid}/cmdline").read_bytes().endswith(b"\0relay\0")
+            await wrapper.stop()
+            return relays
+
+        async def run():
+            self.plugin()
+            backend = self.root / "homebrew" / "plugins" / NAME / "bin" / "backend"
+            real = backend.with_name("real")
+            backend.rename(real).chmod(0o755)
+            backend.write_text(f'#!/bin/sh\n[ "$1" = relay ] && exit 1\nexec "{real}" "$@"\n', encoding="utf-8")
+            await start_and_stop(works=False)
+            for _ in range(2):
+                self.assertFalse(await start_and_stop())
+            self.assertIn("the relay did not work last time", self.log())
+            shutil.copyfile(real, backend)  # an update
+            for _ in range(2):
+                self.assertTrue(await start_and_stop())
+
+        asyncio.run(run())
+
+    def test_a_killed_backend_fails_its_calls_and_not_decky(self):
+        async def run():
+            wrapper = self.plugin().start()
+            await asyncio.wait_for(wrapper.execute_method("echo"), CALL)
+            call = asyncio.create_task(wrapper.execute_method("copy"))
+            await self.until(lambda: "copy starts" in self.steps())
+            pid = wrapper.proc.pid
+            [backend] = Path(f"/proc/{pid}/task/{pid}/children").read_text(encoding="ascii").split()
+            os.kill(int(backend), signal.SIGKILL)
+            with self.assertRaisesRegex(Exception, "backend stopped"):
+                await asyncio.wait_for(call, 2)
+            with self.assertRaisesRegex(Exception, "backend stopped. Restart Decky"):
+                await asyncio.wait_for(wrapper.execute_method("echo"), 2)
+            await wrapper.stop()
+
+        asyncio.run(run())
 
     def test_calls_events_restart_and_uninstall(self):
         async def run():
@@ -191,6 +272,22 @@ os._exit(1)
 
         asyncio.run(run())
 
+    def test_a_stop_at_any_moment_of_the_start_is_not_lost(self):
+        async def stopped(after):
+            wrapper = self.installed().start()
+            await asyncio.sleep(after)
+            started = time.monotonic()
+            await wrapper.stop()
+            return time.monotonic() - started
+
+        async def run():
+            self.plugin()
+            for tenth in range(4):
+                took = await asyncio.gather(*(stopped((tenth * 10 + n) / 100) for n in range(10)))
+                self.assertLess(max(took), 4, "Decky had to kill the plugin")
+
+        asyncio.run(run())
+
     def test_an_unload_step_that_takes_too_long_is_named_in_the_log(self):
         program = self.root / "hangs.py"
         program.write_text(f"#!{sys.executable}\n" + """import json, os, socket, time
@@ -209,8 +306,7 @@ time.sleep(8)  # the unload step gets no answer
             await wrapper.stop()
 
         asyncio.run(run())
-        logs = "".join(p.read_text(encoding="utf-8") for p in (self.root / "homebrew" / "logs" / NAME).glob("*.log"))
-        self.assertIn("the backend's unload step: TimeoutError", logs)
+        self.assertRegex(self.log(), "the backend's unload step: (no answer in 4s|TimeoutError)")
 
     def test_the_next_backend_waits_for_a_copy_of_the_earlier_one(self):
         async def run(uninstall):
@@ -247,6 +343,10 @@ time.sleep(8)  # the unload step gets no answer
             await wrapper.stop()
 
         asyncio.run(run())
+
+
+class ShimContractInPython(ShimContract):
+    relay = False
 
 
 async def decky_that_dies(root):

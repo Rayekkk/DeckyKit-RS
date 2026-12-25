@@ -9,6 +9,8 @@
 //   (deckykit only: dk-plugin comes through dk::plugin, so there is never a second copy of it), every reusable
 //   workflow in .github/workflows, and package-lock.json and backend/Cargo.lock resolve it to the same commit.
 //   Between releases a plugin may use the branch `next` instead, also everywhere; a build of a plugin's tag refuses it.
+// - main in backend/src/main.rs begins with relay_if_asked(): it runs twice under Decky Loader, and only the backend may
+//   do more.
 // Ends with "copies OK" or one "FAIL: ..." line per problem and exit code 1.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -70,6 +72,11 @@ export function problems(plugin, kit, release = process.env.GITHUB_REF_TYPE === 
     else if (npmCommit && cargoCommit !== npmCommit)
       out.push(`backend/Cargo.lock has DeckyKit-RS ${cargoCommit.slice(0, 7)}, package-lock.json ${npmCommit.slice(0, 7)}`);
   } else if (cargo) out.push("backend/Cargo.lock is missing");
+
+  const main = join(plugin, "backend/src/main.rs");
+  if (!existsSync(main)) out.push("backend/src/main.rs is missing");
+  else if (!/^fn main\(\)[^{]*\{\s*(?:(?:dk::)?plugin::)?relay_if_asked\(\);/m.test(text(main)))
+    out.push("backend/src/main.rs: main must begin with dk::plugin::relay_if_asked();");
 
   const workflows = join(plugin, ".github/workflows");
   for (const name of existsSync(workflows) ? readdirSync(workflows).filter(n => /\.ya?ml$/.test(n)) : [])

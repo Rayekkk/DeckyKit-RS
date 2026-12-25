@@ -8,6 +8,7 @@
 //! use dk_plugin::{Plugin, json};
 //!
 //! fn main() {
+//!     dk_plugin::relay_if_asked();
 //!     Plugin::new()
 //!         .method("add", |args| async move {
 //!             let (a, b) = (args[0].as_i64().unwrap_or(0), args[1].as_i64().unwrap_or(0));
@@ -19,7 +20,9 @@
 //! ```
 //!
 //! The panel calls the methods with `callable` from `@decky/api`, as it would a Python backend. On DeckyReloaded the loader
-//! runs the program itself; on Decky Loader the plugin's `main.py` (`shim/main.py` of this repository) runs it and relays to it.
+//! runs the program itself; on Decky Loader the plugin's `main.py` (`shim/main.py` of this repository) becomes this program,
+//! which starts itself again as the backend and relays to it ([`relay_if_asked`]). Under a Decky that `main.py` does not know
+//! it does that itself, in Python. Both are "the shim" below.
 //! Everything runs on one thread, so handlers need not be `Send`.
 //!
 //! The protocol, one JSON object per line on the Unix socket `DRL_PLUGIN_SOCKET`:
@@ -42,6 +45,9 @@
     allow(dead_code, reason = "nothing serves the socket there")
 )]
 
+#[cfg(unix)]
+mod relay;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
@@ -63,6 +69,27 @@ type Boxed<T> = Pin<Box<dyn Future<Output = T>>>;
 type Handler = Rc<dyn Fn(Vec<Value>) -> Boxed<Result<Value, String>>>;
 type Step = Rc<StepCell>;
 type StepFn = Box<dyn FnOnce() -> Boxed<()>>;
+
+/// The first line of a plugin's `main`: nothing before it, as `main` runs twice under Decky Loader. There `main.py` becomes
+/// this program, which then only relays between Decky and the backend it starts, itself once more; this call does that
+/// and never returns. In the backend, on DeckyReloaded and in the plugin's tests it does nothing.
+pub fn relay_if_asked() {
+    #[cfg(unix)]
+    if let Some(address) = std::env::var_os(relay::ADDRESS) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        let code = match runtime {
+            Ok(runtime) => tokio::task::LocalSet::new()
+                .block_on(&runtime, relay::relay(PathBuf::from(address))),
+            Err(e) => {
+                error!("cannot start: {e}");
+                1
+            }
+        };
+        std::process::exit(code)
+    }
+}
 
 /// A plugin's backend: its methods and the steps of its life, what `class Plugin` holds in a Python `main.py`.
 #[derive(Clone, Default)]
@@ -196,6 +223,7 @@ impl Plugin {
     /// serve the socket `DRL_PLUGIN_SOCKET`.
     #[cfg(unix)]
     pub fn run(self) -> ! {
+        relay_if_asked(); // for a plugin that forgot it: what its main did before was done twice
         log_panics();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()

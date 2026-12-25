@@ -20,7 +20,7 @@ packaging scripts and its GitHub checks.
 |---|---|
 | **[`dk` crate](docs/GUIDE.md#the-dk-crate)** | Backend library: RPC methods with typed arguments, atomic writes and JSON stores, HTTPS with verified TLS, other programs with a timeout, the plugin's own update from GitHub. |
 | **[`dk-plugin` crate](docs/GUIDE.md#the-dk-plugin-crate)** | The backend runtime behind the shim: methods, events, Decky's folders, logging, a clean stop and uninstall. Reached as `dk::plugin`. |
-| **[Shim](docs/GUIDE.md#the-shim)** | `shim/main.py`, the plugin's `main.py`: Decky imports it, it starts the backend for the device's processor and relays calls and events. |
+| **[Shim](docs/GUIDE.md#the-shim)** | `shim/main.py`, the plugin's `main.py`: Decky imports it, it becomes a small relay in Rust, starts the backend for the device's processor and passes calls and events. |
 | **[npm package](docs/GUIDE.md#the-npm-package)** | `@rayek/deckykit`: shared panel code (buttons, About page, write queue, curve editor, tabs, Steam internals), the rollup config, the bundle check and the ZIP packager. |
 | **[Checks](docs/GUIDE.md#checks-and-ci)** | Reusable GitHub workflows for a plugin's checks and draft releases, the Rust checks script and the check that a plugin keeps its copies and its one DeckyKit-RS tag. |
 

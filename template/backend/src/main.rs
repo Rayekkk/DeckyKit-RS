@@ -61,6 +61,7 @@ fn plugin(path: PathBuf, ready: Ready) -> Plugin {
 }
 
 fn main() {
+    dk::plugin::relay_if_asked(); // first: under Decky Loader main runs twice
     plugin(
         dk::plugin::settings_dir()
             .unwrap_or_default()

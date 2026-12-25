@@ -194,10 +194,30 @@ shim's `drl-plugin-*` socket folders), so an update from a build with `drl-plugi
 ### The shim
 
 `shim/main.py` is the plugin's `main.py`, unchanged. Decky Loader imports it; it reads `plugin.json`
-(`"decky_reloaded": {"backend": {"x86_64": "bin/backend-x86_64", ...} }`), starts that program, passes the panel's
-calls and the program's events, and tells it when the plugin stops or is uninstalled. It also works around Decky's
-plugin socket spinning at EOF (SteamDeckHomebrew/decky-loader#975), so the stop and uninstall hooks run before
-Decky's SIGKILL. When Decky itself crashed or was killed, the shim stops the plugin, so the next start is not blocked.
+(`"decky_reloaded": {"backend": {"x86_64": "bin/backend-x86_64", ...} }`) and becomes that program (`exec`), so no Python
+stays in memory. The program sees that it is the relay (`dk::plugin::relay_if_asked()`, the first line of `main`): it serves
+Decky's plugin socket, starts itself again as the backend, passes the panel's calls and the backend's events, and tells the
+backend when the plugin stops or is uninstalled. There are two processes because Decky 4.0.0 stands still when the process
+it started ends by itself; the relay outlives a backend that crashed and answers for it.
+
+The relay speaks Decky's own protocol, which is no public interface. So `main.py` compares a fingerprint of Decky's code
+that starts, calls and stops a plugin with `KNOWN_DECKY`, the ones the relay was tested with. Under any other Decky it
+stays and does the relay's work in Python through `decky.emit` and the `Plugin` class, which takes about 25 MiB more for each
+plugin; one line in the plugin's log says so and gives the fingerprint. An update of Decky that leaves these
+files and Python's version alone changes nothing. When it does not, `test_the_process_decky_knows` fails in CI and in the weekly `watch.yml`: read what
+changed, add the fingerprint, and keep it when all of `tests/test_shim_contract.py` passes. Plugins get it with their
+next release.
+
+There is no way back from the relay to Python within one start. So `main.py` leaves the file `.relay-trial` in the plugin's
+data folder right before it becomes the relay, and the relay removes it once both Decky and the backend are connected. When
+the next start finds it, the relay did not work: `main.py` stays in Python until the plugin or Decky is updated, and says so
+in the plugin's log. The relay also leaves the file when the backend ended by itself with exit code 0, which a backend does
+only when it lost its relay. A stop during the start leaves none,
+except in the few milliseconds in which `main.py` becomes the relay; that costs only memory. A relay that fails later in another way is not covered.
+
+While it stays in Python, it also works around Decky's plugin socket spinning at EOF
+(SteamDeckHomebrew/decky-loader#975), so the stop and uninstall hooks run before Decky's SIGKILL. When Decky itself crashed
+or was killed, the shim stops the plugin either way, so the next start is not blocked.
 
 ### The npm package
 
@@ -400,6 +420,9 @@ Workflows of this repository that look at the plugins:
 | `<file> is missing (copy ... )` | Copy it; only `tests/frontend_harness.cjs` is optional. |
 | `@rayek/deckykit is ..., not github:Rayekkk/DeckyKit-RS#vX.Y.Z` | The npm reference must be the same tag as the package itself. |
 | `deckykit must be { git = ..., tag = ..., version = ... }` | Use the exact form from [Installation](../README.md#installation). |
+| `main must begin with dk::plugin::relay_if_asked();` | Make it the first line of `main` in `backend/src/main.rs`: `main` runs twice under Decky Loader, and only the backend may do more. |
+| `the relay did not work last time` in the plugin's log | The plugin works through Python and takes more memory until it or Decky is updated. The log lines before say what happened; to try the relay again, remove `.relay-trial` from the plugin's data folder and restart Decky. |
+| `this Decky is new to the plugin (...)` in the plugin's log | Nothing is broken, the plugin only takes more memory: see [The shim](#the-shim). |
 | `depend on deckykit only and use dk::plugin, not dk-plugin` | Remove `dk-plugin` from `backend/Cargo.toml` and import `dk::plugin`. |
 | `.github/workflows/...: DeckyKit-RS@..., not @vX.Y.Z` | Call the workflows at the plugin's tag. |
 | `main.py is not DeckyKit-RS's shim/main.py` (build) | Copy `shim/main.py`. |
@@ -419,8 +442,12 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
 - `tests/test_build.py` (the build scripts and the panel code on a fixture plugin with the package
   installed in its `node_modules`) on Windows, and `tests/check-copies.test.mjs`.
 - `tests/test_shim_contract.py`: the shim and an example backend under the newest stable Decky Loader's own plugin code (calls,
-  errors, events, restart, stop, uninstall, a stop during the start, a killed Decky, a backend that ended), in WSL and
-  in CI.
+  errors, events, restart, stop, uninstall, a stop during the start, a killed Decky, a backend that ended or was killed, a relay that does not start), in
+  WSL and in CI, once with the relay and once with `main.py`'s Python.
+- The relay under the released Decky Loader 4.0.0 on a Legion Go 2 with SteamOS 3.9.10, with ten plugins at once, two of
+  them with the `root` flag: their panels, reloads with calls under way, a killed backend, a restart of Decky, Decky
+  killed, an update through Decky's installer, an unknown Decky and a relay that does not start. The relay takes 1.0 to
+  1.7 MiB there, Python 25 to 26. In WSL also the memory of 10 plugins. Not checked: sleep, and the relay on ARM.
 - Failure tests of `dk::fs` and `Record` at every step of a write (full disk, error, kill) and property tests of the
   Steam parsers and dates.
 - `tools/compare` tests in WSL and CI, with a whole run of its Python fixture against its Rust port.
@@ -439,7 +466,8 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
 
 ## How it works
 
-Decky Loader imports `main.py` (the shim). The shim starts `bin/backend-<cpu>` and talks to it over a Unix socket
+Decky Loader imports `main.py` (the shim), which becomes `bin/backend-<cpu>` as a relay. The relay starts the same program
+as the backend and talks to it over a Unix socket
 with protocol 1 of `dk-plugin` (one JSON message per line: calls, answers, events, stop). The panel calls methods
 with `callable` from `@decky/api` as it would a Python backend; the shim forwards any name.
 

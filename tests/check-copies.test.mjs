@@ -25,6 +25,7 @@ function plugin() {
     { resolved: `git+ssh://git@github.com/Rayekkk/DeckyKit-RS.git#${sha}` } } }));
   write("backend/Cargo.toml", `[dependencies]\ndeckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v${version}", version = "=${version}" }\n`);
   write("backend/Cargo.lock", `[[package]]\nname = "deckykit"\nversion = "${version}"\nsource = "git+https://github.com/Rayekkk/DeckyKit-RS?tag=v${version}#${sha}"\n`);
+  write("backend/src/main.rs", "use dk::plugin::Plugin;\n\nfn main() {\n    dk::plugin::relay_if_asked(); // first\n    Plugin::new().run()\n}\n");
   write(".github/workflows/checks.yml", `jobs:\n  c:\n    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v${version}\n`);
   return { root, write };
 }
@@ -45,8 +46,9 @@ test("every broken rule is reported", () => {
   p.write("backend/Cargo.toml", `[dependencies]\ndeckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", branch = "main" }\ndk-plugin = "0.1"\n`);
   p.write("backend/Cargo.lock", `[[package]]\nname = "deckykit"\nversion = "${version}"\nsource = "git+https://github.com/Rayekkk/DeckyKit-RS?tag=v${version}#${"b".repeat(40)}"\n`);
   p.write(".github/workflows/release.yml", "    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v0.0.9\n");
+  p.write("backend/src/main.rs", "fn main() {\n    let home = dk::user_home();\n    dk::plugin::relay_if_asked();\n}\n");
   const found = problems(p.root, kit, false).join("\n");
-  for (const part of ["main.py differs", "tests/_harness.py is missing", "@rayek/deckykit is github:Rayekkk/DeckyKit-RS#main",
+  for (const part of ["main.py differs", "main must begin with dk::plugin::relay_if_asked();", "tests/_harness.py is missing", "@rayek/deckykit is github:Rayekkk/DeckyKit-RS#main",
     "deckykit must be", "not dk-plugin", "Cargo.lock has DeckyKit-RS bbbbbbb, package-lock.json aaaaaaa",
     "release.yml: DeckyKit-RS@v0.0.9"])
     assert.ok(found.includes(part), `${part} not in:\n${found}`);
