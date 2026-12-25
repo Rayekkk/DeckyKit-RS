@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.0] - 2026-12-25
 
 ### 🔧 Changed
 - **Shim:** `main.py` no longer keeps Python in memory. It becomes the plugin's own program, which relays between Decky and

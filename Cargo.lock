@@ -124,7 +124,7 @@ dependencies = [
 
 [[package]]
 name = "deckykit"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "bytes",
  "deckykit",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "dk-plugin"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "libc",
  "proptest",
