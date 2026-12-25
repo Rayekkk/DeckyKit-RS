@@ -447,7 +447,7 @@ version may break; every breaking change is listed in the [changelog](../CHANGEL
 - The relay under the released Decky Loader 4.0.0 on a Legion Go 2 with SteamOS 3.9.10, with ten plugins at once, two of
   them with the `root` flag: their panels, reloads with calls under way, a killed backend, a restart of Decky, Decky
   killed, an update through Decky's installer, an unknown Decky and a relay that does not start. The relay takes 1.0 to
-  1.7 MiB there, Python 25 to 26. In WSL also the memory of 10 plugins. Not checked: sleep, and the relay on ARM.
+  1.7 MiB there, Python 25 to 26. In WSL also the memory of 10 plugins. Also after sleep. Not checked: the relay on ARM.
 - Failure tests of `dk::fs` and `Record` at every step of a write (full disk, error, kill) and property tests of the
   Steam parsers and dates.
 - `tools/compare` tests in WSL and CI, with a whole run of its Python fixture against its Rust port.
