@@ -364,7 +364,7 @@ on: { push: {}, pull_request: {}, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   checks:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v1.0.0
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v1.0.1
 
 # .github/workflows/release.yml
 name: Release
@@ -372,7 +372,7 @@ on: { push: { tags: ["*.*.*"] } }
 permissions: { contents: read }
 jobs:
   release:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v1.0.0
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-release.yml@v1.0.1
     permissions: { contents: write, id-token: write, attestations: write }
 ```
 
