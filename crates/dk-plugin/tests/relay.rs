@@ -109,6 +109,12 @@ impl Relay {
 
 impl Drop for Relay {
     fn drop(&mut self) {
+        // As when Decky dies: killed, it would leave a backend that still writes into the folder removed below.
+        drop(self.child.stdin.take());
+        let end = Instant::now() + WAIT;
+        while matches!(self.child.try_wait(), Ok(None)) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.dir);

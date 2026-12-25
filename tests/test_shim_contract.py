@@ -49,8 +49,9 @@ class ShimContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.backend = build_backend()
-        cls.root = Path(tempfile.mkdtemp(prefix="dk-shim-"))
-        cls.addClassCleanup(shutil.rmtree, cls.root, True)
+        if not hasattr(ShimContract, "root"):  # one for both classes: Decky's forkserver keeps the first environment
+            ShimContract.root = Path(tempfile.mkdtemp(prefix="dk-shim-"))
+            unittest.addModuleCleanup(shutil.rmtree, ShimContract.root, True)
         os.environ.update(
             UNPRIVILEGED_PATH=str(cls.root / "homebrew"),
             PLUGIN_PATH=str(cls.root / "homebrew" / "plugins"),
