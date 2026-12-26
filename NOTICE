@@ -34,6 +34,12 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
+shim/main.py is also partly adapted from the native plugin shim of David Beall's Decky Loader fork (commit 507f43a), 0BSD,
+Copyright (C) 2026 David Beall:
+https://github.com/beallio/decky-loader/blob/507f43a/backend-rust/decky-plugin/shim/main.py
+The first published workaround for decky-loader#975, which it follows, is in bassobr's Ally DSP:
+https://github.com/bassobr/decky-ally-dsp
+
 build/rollup.config.js contains parts of @decky/rollup 1.0.2:
 
 BSD 3-Clause License
