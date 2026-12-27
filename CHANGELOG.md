@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### 🐛 Fixed
+- **Network:** a plugin stopped or reloaded during a lookup of a server's name ends at once. Without a network its old
+  backend stayed up to 5 s, and the new one answered no call until then.
+
 ## [1.1.0] - 2026-12-25
 
 ### 🔧 Changed

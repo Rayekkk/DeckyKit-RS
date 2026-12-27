@@ -437,10 +437,10 @@ fn config_with(roots: RootCertStore) -> Arc<ClientConfig> {
 async fn lookup(host: &str, port: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
     let mut asked = Err(std::io::ErrorKind::NotFound.into());
     if !host.ends_with(".local") {
-        asked = tokio::net::lookup_host((host, port)).await;
+        asked = resolve(host.to_owned(), port).await;
     }
     let error = match asked {
-        Ok(addresses) => return Ok(addresses.collect()),
+        Ok(addresses) => return Ok(addresses),
         Err(e) => e,
     };
     let argv = ["getent", "ahosts", "--", host];
@@ -458,6 +458,18 @@ async fn lookup(host: &str, port: u16) -> std::io::Result<Vec<std::net::SocketAd
         true => Err(error),
         false => Ok(addresses),
     }
+}
+
+/// The DNS server's answer. deliberate: a thread of its own, not tokio's `lookup_host`. Nothing stops a lookup, 5 s without
+/// a network, and the end of a plugin waits for the work in tokio's threads, as it may be writing files.
+async fn resolve(host: String, port: u16) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    use std::net::ToSocketAddrs as _;
+    let (tell, told) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new().spawn(move || {
+        let found = (host.as_str(), port).to_socket_addrs();
+        let _ = tell.send(found.map(Vec::from_iter)); // a cancelled request waits no more
+    })?;
+    told.await.map_err(std::io::Error::other)?
 }
 
 /// The first address that answers; the next one starts when one fails or after 250 ms.

@@ -1000,6 +1000,28 @@ fn a_server_the_ssl_cert_file_trusts_is_trusted() {
     });
 }
 
+/// The runtime's end waits for the threads it started. Without a network a lookup takes 5 s, and a stopped plugin stayed
+/// that long.
+#[test]
+fn a_lookup_does_not_hold_up_the_end_of_the_runtime() {
+    let threads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let started = threads.clone();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .on_thread_start(move || {
+            started.fetch_add(1, Ordering::SeqCst);
+        })
+        .build()
+        .unwrap();
+    let found = runtime.block_on(lookup("localhost", 443)).unwrap();
+    assert!(
+        found
+            .iter()
+            .all(|a| a.ip().is_loopback() && a.port() == 443)
+    );
+    assert_eq!(threads.load(Ordering::SeqCst), 0);
+}
+
 /// With a `getent` of its own in PATH: a `.local` name nobody on the network has to answer for.
 #[cfg(unix)]
 #[test]
